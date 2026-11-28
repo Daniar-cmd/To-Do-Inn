@@ -1,3 +1,5 @@
+@use 'sass:map';
+
 $navy: #0b1c36;
 $navy-light: #172f54;
 $blue: #2555a0;
@@ -15,7 +17,8 @@ $task-accent: #3478d4;
 $important-background: #fff5d6;
 $important-border: #d8ad45;
 $important-text: #a36c0e;
-$flag-colors: (blue: #3478d4, violet: #8b5cc7, green: #31946c, amber: #c8871a, rose: #d15c79);
+$flag-colors: (blue: $task-accent, violet: #8b5cc7, green: #31946c, amber: #c8871a, rose: #d15c79);
+$list-colors: map.merge($flag-colors, (sky: #39a9c8));
 
 // These are existing application values, not a new visual scale.
 $spacing: (4: 4px, 6: 6px, 8: 8px, 12: 12px, 16: 16px, 24: 24px, 32: 32px, 48: 48px);

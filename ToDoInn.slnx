@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/Backend/">
+    <Project Path="backend/src/Workspace.Api/Workspace.Api.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/backend/Workspace.Api.LocalSmoke/Workspace.Api.LocalSmoke.csproj" />
+  </Folder>
+</Solution>

@@ -98,3 +98,10 @@
 @media (prefers-reduced-motion: reduce) {
   .design-library__nav a { transition: none; }
 }
+
+.design-library__pomodoro-preview {
+  margin-bottom: 16px;
+
+  .pomodoro-header { position: relative; display: inline-block; inset: auto; }
+  .pomodoro-header__panel { inset-inline-start: 0; }
+}

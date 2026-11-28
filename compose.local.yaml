@@ -21,7 +21,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: backend/Dockerfile.local
+      dockerfile: infra/docker/Dockerfile.local
       target: api
     network_mode: "service:db"
     depends_on:
@@ -44,7 +44,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: backend/Dockerfile.local
+      dockerfile: infra/docker/Dockerfile.local
       target: web
     network_mode: "service:db"
     depends_on:

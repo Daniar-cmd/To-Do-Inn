@@ -5,7 +5,7 @@
     padding-inline: 20px;
   }
 
-  .workspace-search {
+  .workspace-header__search {
     grid-column: 1 / -1;
     grid-row: 2;
   }
@@ -19,7 +19,7 @@
   }
 
   .workspace-layout {
-    grid-template-columns: 220px minmax(0, 1fr);
+    --workspace-sidebar-width: 220px;
   }
 
   .workspace-main {
@@ -270,10 +270,8 @@
     gap: 7px;
   }
 
-  .workspace-header__left .theme-toggle,
   .workspace-header__notifications { display: none; }
 
-  .workspace-sidebar__theme { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 18px; padding: 10px; border: 1px solid var(--workspace-border); border-radius: 9px; color: var(--workspace-text); font-size: .84rem; }
 
   .profile-menu__notifications { display: block; margin-bottom: 8px; }
   .profile-menu__notifications .notifications-menu__trigger { display: flex; width: 100%; gap: 9px; padding: 8px 10px; font-size: .85rem; }
@@ -309,16 +307,14 @@
   }
 
   .theme-toggle {
-    width: 36px;
-    height: 36px;
-    flex: none;
-    &__track { width: 36px; height: 30px; }
-    &__thumb { top: 2px; left: 2px; width: 24px; height: 24px; }
+    --theme-toggle-width: 36px;
+    --theme-thumb-size: 26px;
+    --theme-thumb-inset: 1px;
+
+    height: 34px;
   }
 
-  .workspace-shell[data-theme='dark'] .theme-toggle__thumb { transform: translateX(6px); }
-
-  .workspace-search { grid-column: 2; grid-row: 1; width: 100%; min-width: 0; }
+  .workspace-header__search { grid-column: 2; grid-row: 1; width: 100%; min-width: 0; }
   .workspace-header__right { grid-column: 3; grid-row: 1; }
 
   .profile-menu__trigger {
@@ -399,22 +395,12 @@
   }
 
   .workspace-shell.is-sidebar-collapsed .workspace-sidebar { display: block; }
-  .workspace-sidebar__mobile-header { display: flex; align-items: center; justify-content: space-between; margin: 2px 2px 18px; h2 { margin: 0; color: var(--workspace-text); font-size: 1rem; } button { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--workspace-border); border-radius: 9px; background: var(--workspace-surface); color: var(--workspace-muted); font: inherit; font-size: 1.4rem; cursor: pointer; } }
-
   .workspace-layout {
     grid-template-columns: 1fr;
     align-content: start;
   }
 
   .workspace-shell.is-sidebar-collapsed .workspace-layout { grid-template-columns: minmax(0, 1fr); }
-
-  .sidebar-filters,
-  .sidebar-flags { grid-template-columns: minmax(0, 1fr); }
-
-  .sidebar-filter { justify-content: flex-start; gap: 10px; padding-inline: 10px; font-size: .85rem; }
-
-  .workspace-sidebar__divider,
-  .sidebar-section[aria-labelledby='flags-heading'] { display: block; }
 
   .workspace-lists__items {
     --list-card-gap: 18px;
@@ -506,7 +492,6 @@
   .board-bar .board-tab-group,
   .board-bar .board-tab-settings,
   .board-bar__add,
-  .sidebar-filter,
   .workspace-search,
   .list-creator form,
   .task-list-card,
@@ -541,7 +526,6 @@
   .board-bar .board-tab-group:hover,
   .board-bar .board-tab-group:focus-within,
   .board-bar__add:hover,
-  .sidebar-filter:hover,
   .task-list-card:hover {
     transform: none;
   }

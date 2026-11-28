@@ -11,13 +11,11 @@ dist/
 .DS_Store
 .vscode/
 .opencode/
-/docs
-
-!/docs/design-system.md
-!/docs/architecture.md
+/close_docs/
+/docs/close_docs/
 
 # Local ASP.NET Core build output
 /backend/**/bin/
 /backend/**/obj/
-/tests/Workspace.Api.LocalSmoke/bin/
-/tests/Workspace.Api.LocalSmoke/obj/
+/tests/**/bin/
+/tests/**/obj/

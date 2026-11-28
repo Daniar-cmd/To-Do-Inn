@@ -38,6 +38,7 @@
 .task-list-card.is-editing { z-index: 8; }
 
 .workspace-shell.is-sidebar-collapsed .workspace-layout {
+  --workspace-sidebar-width: 0px;
   grid-template-columns: 0 minmax(0, 1fr);
 }
 

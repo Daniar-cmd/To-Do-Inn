@@ -1,0 +1,307 @@
+@use 'sass:map';
+@use '../variables' as v;
+
+:is(.pomodoro, .pomodoro-header, .pomodoro-banner, .pomodoro-settings-dialog) {
+  --pomodoro-control-height: 38px;
+}
+
+.pomodoro-emoji {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.pomodoro {
+  display: grid;
+  gap: map.get(v.$spacing, 8);
+  padding-block-start: map.get(v.$spacing, 12);
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: map.get(v.$spacing, 6);
+
+    > button {
+      height: var(--pomodoro-control-height);
+      min-height: var(--pomodoro-control-height);
+      margin: 0;
+    }
+  }
+
+  &__session {
+    display: grid;
+    gap: map.get(v.$spacing, 8);
+  }
+
+  &__phase { margin: 0; color: var(--workspace-muted); font-size: .85rem; }
+
+  &__clock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: map.get(v.$spacing, 8);
+  }
+
+  &__time {
+    font-size: clamp(1.65rem, 4vw, 2rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+
+  &__progress {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 5px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 99px;
+    background: var(--workspace-border);
+
+    &::-webkit-progress-bar { background: var(--workspace-border); }
+    &::-webkit-progress-value { background: v.$task-accent; border-radius: 99px; }
+    &::-moz-progress-bar { background: v.$task-accent; border-radius: 99px; }
+  }
+
+  &__count { color: var(--workspace-muted); font-size: .78rem; }
+}
+
+.pomodoro-header {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: calc(100% + 8px);
+  inset-block: 0;
+
+  &__trigger.list-option-button {
+    width: var(--pomodoro-control-height);
+    min-width: 0;
+    height: 100%;
+    min-height: var(--workspace-search-height, 42px);
+    padding-inline: 8px;
+    border-radius: 10px;
+    font-variant-numeric: tabular-nums;
+
+    > svg { width: 19px; height: 19px; }
+    .pomodoro-header__time { display: none; }
+    &:hover, &[aria-expanded='true'] { background: var(--workspace-hover); color: var(--workspace-text); }
+  }
+
+  &__panel {
+    position: absolute;
+    z-index: 42;
+    inset-inline-start: 0;
+    top: calc(100% + 10px);
+    width: 304px;
+    padding: map.get(v.$spacing, 12);
+    border: 1px solid color-mix(in srgb, var(--workspace-border) 72%, var(--workspace-muted));
+    border-radius: map.get(v.$radii, 12);
+    background: color-mix(in srgb, var(--workspace-surface) 94%, #{v.$task-accent});
+    box-shadow: 0 14px 34px rgb(13 27 48 / 21%);
+
+    .pomodoro { gap: map.get(v.$spacing, 12); padding: 0; }
+    > .pomodoro__heading { margin-block-end: map.get(v.$spacing, 12); }
+    .pomodoro__heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: map.get(v.$spacing, 8);
+      padding-inline-start: map.get(v.$spacing, 4);
+
+      h2 {
+        display: flex;
+        align-items: center;
+        gap: map.get(v.$spacing, 8);
+        margin: 0;
+        font-size: map.get(v.$type-sizes, regular);
+        font-weight: 700;
+        line-height: 1.25;
+      }
+    }
+
+    .pomodoro__session {
+      gap: map.get(v.$spacing, 6);
+      padding: map.get(v.$spacing, 12);
+      border: 1px solid var(--workspace-border);
+      border-radius: map.get(v.$radii, 10);
+      background: var(--workspace-surface);
+    }
+
+    .pomodoro__phase { font-size: map.get(v.$type-sizes, small); font-weight: 550; }
+    .pomodoro__time { font-size: 2rem; line-height: 1.05; }
+    .pomodoro__progress { margin-block: map.get(v.$spacing, 4); }
+    .pomodoro__cycle {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: map.get(v.$spacing, 8);
+      color: var(--workspace-muted);
+      font-size: map.get(v.$type-sizes, small);
+
+      strong { color: var(--workspace-text); font-variant-numeric: tabular-nums; }
+    }
+
+    .pomodoro__actions {
+      > button { padding-inline: map.get(v.$spacing, 8); }
+      > .list-creator__submit { flex: 1 0 auto; }
+    }
+  }
+}
+
+.workspace-shell[data-theme='dark'] .pomodoro-header__panel {
+  background: color-mix(in srgb, var(--workspace-hover) 92%, #{v.$task-accent});
+  box-shadow: 0 16px 36px rgb(5 10 20 / 44%);
+}
+
+.pomodoro-settings-dialog.workspace-widget-dialog {
+  width: min(calc(100% - 32px), 420px);
+  padding: clamp(16px, 5vw, 24px);
+
+  .board-form-dialog__header { margin-bottom: map.get(v.$spacing, 16); }
+  form { gap: map.get(v.$spacing, 16); }
+
+  .board-form-dialog__actions {
+    padding-top: map.get(v.$spacing, 12);
+    border-top: 1px solid var(--workspace-border);
+  }
+
+  .board-form-dialog__actions > button, .workspace-widget-dialog__close {
+    height: var(--pomodoro-control-height);
+    min-height: var(--pomodoro-control-height);
+  }
+
+  .workspace-widget-dialog__close { width: var(--pomodoro-control-height); }
+}
+
+.pomodoro-settings {
+  &__group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    legend {
+      margin-bottom: map.get(v.$spacing, 8);
+      color: var(--workspace-muted);
+      font-size: map.get(v.$type-sizes, small);
+      font-weight: 650;
+    }
+  }
+
+  &__rows {
+    border: 1px solid var(--workspace-border);
+    border-radius: map.get(v.$radii, 10);
+    background: var(--workspace-bg);
+  }
+
+  &__row {
+    display: grid;
+    min-height: 44px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: map.get(v.$spacing, 12);
+    padding: map.get(v.$spacing, 6) map.get(v.$spacing, 12);
+    font-size: .84rem;
+
+    & + & { border-top: 1px solid var(--workspace-border); }
+    small { display: block; margin-top: 2px; color: var(--workspace-muted); font-size: .74rem; }
+
+    .workspace-widget__number-field { width: 76px; }
+
+    input[type='number'] {
+      width: 100%;
+      min-height: 38px;
+      padding-block: 4px;
+      padding-inline-start: 9px;
+      border: 1px solid var(--workspace-border);
+      border-radius: v.$task-control-radius;
+      background: var(--workspace-surface);
+      color: var(--workspace-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type='checkbox'] {
+      appearance: none;
+      display: grid;
+      width: 34px;
+      height: 20px;
+      align-items: center;
+      padding-inline: 2px;
+      border: 1px solid var(--workspace-border);
+      border-radius: 99px;
+      background: var(--workspace-surface);
+      color: var(--workspace-muted);
+      cursor: pointer;
+
+      &::before {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: currentColor;
+        content: '';
+      }
+
+      &:checked { border-color: v.$task-accent; background: v.$task-accent; color: #fff; }
+      &:checked::before { justify-self: end; }
+      &:disabled { cursor: default; opacity: .55; }
+    }
+  }
+}
+
+.pomodoro-banner {
+  position: fixed;
+  z-index: 60;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: map.get(v.$spacing, 12);
+  width: min(410px, calc(100vw - 32px));
+  padding: map.get(v.$spacing, 12);
+  border: 1px solid var(--workspace-border);
+  border-radius: map.get(v.$radii, 12);
+  background: var(--workspace-surface);
+  box-shadow: 0 12px 32px rgb(13 27 48 / 14%);
+
+  p { flex: 1; margin: 0; font-size: .88rem; }
+  button.list-option-button {
+    width: var(--pomodoro-control-height);
+    min-width: var(--pomodoro-control-height);
+    height: var(--pomodoro-control-height);
+    padding: 0;
+  }
+}
+
+@media (min-width: 901px) {
+  .workspace-content .workspace-header__search:has(.pomodoro-header) {
+    width: clamp(160px, calc(100% - var(--workspace-sidebar-width) - 244px), 520px);
+  }
+}
+
+@media (min-width: 1350px) {
+  .pomodoro-header__trigger.list-option-button {
+    width: 80px;
+
+    .pomodoro-header__time { display: inline; }
+  }
+}
+
+@media (min-width: 701px) and (max-width: 900px) {
+  .workspace-content .workspace-header__search:has(.pomodoro-header) { padding-inline: 46px; }
+  .pomodoro-header { inset-inline: 0 auto; }
+}
+
+@media (max-width: 700px) {
+  :is(.pomodoro, .pomodoro-header, .pomodoro-banner, .pomodoro-settings-dialog) { --pomodoro-control-height: 34px; }
+
+  .pomodoro-header {
+    inset-inline-end: calc(100% + 4px);
+
+    &__panel { inset-inline-start: -38px; width: min(304px, calc(100vw - 42px)); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pomodoro-header__trigger.list-option-button { transition: none; }
+}

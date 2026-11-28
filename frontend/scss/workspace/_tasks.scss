@@ -1,3 +1,4 @@
+@use 'sass:map';
 @use '../variables' as v;
 
 .task-list-card {
@@ -21,12 +22,12 @@
   box-shadow: 0 1px 3px rgb(20 35 60 / 5%);
   transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease;
   &:hover { z-index: 5; border-color: var(--workspace-border); border-top-color: var(--card-accent); transform: translateY(-2px); box-shadow: 0 8px 20px rgb(20 35 60 / 8%); }
-  &[data-theme='blue'] { --card-accent: #3478d4; --card-tint: #eaf1fb; }
-  &[data-theme='violet'] { --card-accent: #8b5cc7; --card-tint: #f1ebf8; }
-  &[data-theme='green'] { --card-accent: #31946c; --card-tint: #e9f4ee; }
-  &[data-theme='amber'] { --card-accent: #c8871a; --card-tint: #faf1e2; }
-  &[data-theme='rose'] { --card-accent: #d15c79; --card-tint: #f8ebef; }
-  &[data-theme='sky'] { --card-accent: #39a9c8; --card-tint: #e7f5f8; }
+  &[data-theme='blue'] { --card-accent: #{map.get(v.$list-colors, blue)}; --card-tint: #eaf1fb; }
+  &[data-theme='violet'] { --card-accent: #{map.get(v.$list-colors, violet)}; --card-tint: #f1ebf8; }
+  &[data-theme='green'] { --card-accent: #{map.get(v.$list-colors, green)}; --card-tint: #e9f4ee; }
+  &[data-theme='amber'] { --card-accent: #{map.get(v.$list-colors, amber)}; --card-tint: #faf1e2; }
+  &[data-theme='rose'] { --card-accent: #{map.get(v.$list-colors, rose)}; --card-tint: #f8ebef; }
+  &[data-theme='sky'] { --card-accent: #{map.get(v.$list-colors, sky)}; --card-tint: #e7f5f8; }
   &__header { display: flex; min-height: 34px; align-items: center; justify-content: space-between; gap: 12px; color: var(--workspace-muted); font-size: .72rem; }
   &__drag-handle { position: absolute; z-index: 1; top: 7px; left: 50%; display: grid; width: 34px; height: 20px; place-items: center; padding: 0; transform: translateX(-50%); border: 0; border-radius: 5px; background: transparent; color: var(--workspace-muted); cursor: grab; touch-action: none; visibility: hidden; opacity: 0; transition: color 140ms ease, background-color 140ms ease, opacity 140ms ease; svg { width: 22px; height: 16px; } &:hover { background: var(--workspace-hover); color: var(--workspace-text); } &:active { cursor: grabbing; } &.is-disabled, &:disabled { cursor: not-allowed; opacity: .35; } }
   &:hover &__drag-handle, &:focus-within &__drag-handle { visibility: visible; opacity: 1; }
@@ -59,6 +60,7 @@
   &__task-mark { display: grid; width: 23px; height: 23px; place-items: center; border: 1.5px solid var(--workspace-muted); border-radius: 50%; background: transparent; color: transparent; transition: background-color 150ms ease, border-color 150ms ease; svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } }
   &__task-control:hover .task-list-card__task-mark { border-color: var(--workspace-text); }
   &__task-control input:checked + .task-list-card__task-mark { border-color: var(--workspace-muted); background: var(--workspace-muted); color: var(--workspace-surface); }
+  &--archived &__task-control { pointer-events: none; }
   &__task-control input:focus-visible + .task-list-card__task-mark { outline: 1px solid var(--workspace-text); outline-offset: 2px; }
   &__task-title { overflow-wrap: anywhere; }
   &__task-content { display: flex; min-width: 0; flex: 1 1 0; flex-direction: column; align-items: flex-start; gap: 3px; }

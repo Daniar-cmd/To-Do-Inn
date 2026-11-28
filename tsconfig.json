@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["frontend/js/**/*", "vite.config.ts", "gulpfile.ts", "backend/dev-api.mts", "tests/js/**/*.mts"]
+  "include": ["frontend/src/**/*", "vite.config.ts", "gulpfile.ts", "tools/dev/api.mts", "tests/frontend/**/*.mts"]
 }
