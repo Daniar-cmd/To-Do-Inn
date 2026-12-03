@@ -182,7 +182,7 @@ internal static class SaveNoteEndpoint
 
     private const string FindBoardSql = """
         SELECT b.id, b.user_id
-        FROM boards b
+        FROM active_workspace_boards b
         WHERE b.id = CASE WHEN CAST(@note_id AS bigint) IS NULL THEN @board_id ELSE (
             SELECT n.board_id FROM notes n WHERE n.id = @note_id
         ) END AND (

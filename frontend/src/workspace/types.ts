@@ -8,7 +8,23 @@ export type Board = {
   description: string;
   board_type: string;
   corporate_account_id: Id | null;
+  personal_space_id?: Id | null;
 };
+export type PersonalSpace = {
+  id: Id | null;
+  name: string;
+  description: string;
+  icon: string;
+  icon_svg: string | null;
+  accent: string | null;
+  is_original?: boolean;
+  delete_at?: string | null;
+  created_at?: string | null;
+  archived_at?: string | null;
+  archive_reason?: string;
+};
+export type SpaceDeletionMode = 'delayed' | 'immediate';
+export type UndoSpace = { id: Id; name: string; delete_at: string };
 export type Task = {
   id: Id;
   list_id: Id;

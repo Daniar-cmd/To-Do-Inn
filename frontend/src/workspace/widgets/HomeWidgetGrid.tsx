@@ -11,10 +11,11 @@ const titles: Record<HomeWidgetId, string> = {
   activity: 'Серия активности', boards: 'Недавние доски', timer: 'Таймер продуктивности',
 };
 
-export function HomeWidgetGrid({ cards, layout, onChange }: {
+export function HomeWidgetGrid({ cards, layout, onChange, readOnly = false }: {
   cards: HomeWidgetCards;
   layout: HomeWidgetLayout;
   onChange: (layout: HomeWidgetLayout) => void;
+  readOnly?: boolean;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const slots = useRef(new Map<HomeWidgetId, HTMLDivElement>());
@@ -241,7 +242,7 @@ export function HomeWidgetGrid({ cards, layout, onChange }: {
     onChange(next);
   }
 
-  return <div ref={gridRef} className="workspace-home__panels workspace-home__widget-grid">
+  return <div ref={gridRef} className="workspace-home__panels workspace-home__widget-grid" inert={readOnly}>
     {homeWidgetSlots(layout).filter(({ id }) => visible.has(id)).map(({ id }) =>
       <div key={id} className="workspace-home__widget-slot" data-home-widget={id} ref={node => {
         if (node) slots.current.set(id, node);

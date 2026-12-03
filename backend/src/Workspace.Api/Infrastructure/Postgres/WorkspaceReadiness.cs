@@ -100,9 +100,9 @@ internal static class WorkspaceReadiness
 
     // PostgreSQL checks relation names, column names and SELECT grants without returning user rows.
     private const string SchemaProbe = """
-        SELECT u.id, b.id, l.id, t.repeat_series_id, n.image_mime, f.id, a.id, m.accepted_at, d.snapshot
+        SELECT u.id, b.id, l.id, t.repeat_series_id, n.image_mime, f.id, a.id, m.accepted_at, d.snapshot, b.personal_space_id, s.icon_svg, s.delete_at, s.purged_at, s.archived_at, s.created_at
         FROM users u
-        CROSS JOIN boards b
+        CROSS JOIN active_workspace_boards b
         CROSS JOIN task_lists l
         CROSS JOIN tasks t
         CROSS JOIN notes n
@@ -110,6 +110,7 @@ internal static class WorkspaceReadiness
         CROSS JOIN corporate_accounts a
         CROSS JOIN corporate_account_members m
         CROSS JOIN workspace_list_trash d
+        CROSS JOIN personal_spaces s
         WHERE FALSE
         """;
 

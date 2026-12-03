@@ -1,6 +1,6 @@
-import { FlagIcon, PlusIcon, SettingsIcon, StarIcon, UserIcon } from '../../ui/icons.tsx';
+import { FlagIcon, FolderIcon, PlusIcon, SettingsIcon, StarIcon, UserIcon } from '../../ui/icons.tsx';
 
-const sharedIcons = { flag: FlagIcon, plus: PlusIcon, settings: SettingsIcon, star: StarIcon, user: UserIcon };
+const sharedIcons = { boards: FolderIcon, flag: FlagIcon, plus: PlusIcon, settings: SettingsIcon, star: StarIcon, user: UserIcon };
 
 const paths = {
   home: 'm2.5 11 9.5-8 9.5 8M5.5 9v11h4v-6h5v6h4V9',
@@ -8,6 +8,8 @@ const paths = {
   calendar: 'M3 9h18M7 3v4m10-4v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
   activity: 'M4.5 12h2a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5Zm6-4h2a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5Zm6-5h2a.5.5 0 0 1 .5.5v16a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5v-16a.5.5 0 0 1 .5-.5Z',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6',
+  archive: 'M3 4.5h18v4H3v-4Zm1.5 4v11h15v-11M9 12.5h6',
+  restore: 'M20 11a8 8 0 1 1-2.2-5.5M20 4v7h-7',
   chevron: 'm6 9 6 6 6-6',
   cloud: 'M6 19a4.5 4.5 0 0 1-.8-8.9 6.8 6.8 0 0 1 13.1-1.2 5.1 5.1 0 0 1 .2 10.1H6Z',
 };

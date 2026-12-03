@@ -14,6 +14,7 @@ $focus: #85b6ff;
 $workspace-light: (bg: #f4f7fb, surface: #ffffff, text: #15243d, muted: #68778d, border: #e1e7ef, hover: #f0f4f9);
 $workspace-dark: (bg: #111b2b, surface: #182438, text: #e8eef8, muted: #9eacc0, border: #2a3950, hover: #223149);
 $task-accent: #3478d4;
+$workspace-popup-dark: color-mix(in srgb, #{map.get($workspace-dark, hover)} 92%, #{$task-accent});
 $important-background: #fff5d6;
 $important-border: #d8ad45;
 $important-text: #a36c0e;

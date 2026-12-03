@@ -30,6 +30,8 @@ $weekend-accent: #ad354b;
     column-gap: var(--home-gap);
     padding-bottom: 8px;
 
+    > .workspace-page-heading__title { display: block; }
+
     .workspace-home__greeting-emoji { flex: none; font-size: .8em; }
     p { grid-column: 1 / -1; color: var(--workspace-muted); font-size: .9rem; }
   }
@@ -48,7 +50,11 @@ $weekend-accent: #ad354b;
     &:hover { background: var(--workspace-hover); color: var(--workspace-text); }
   }
 
-  &__quick-toggle.list-creator__submit[aria-expanded='true'] { background: v.$blue-hover; }
+  &__quick-toggle.list-creator__submit {
+    translate: 0 10px;
+
+    &[aria-expanded='true'] { background: v.$blue-hover; }
+  }
 
   &__metrics, &__panels {
     display: grid;

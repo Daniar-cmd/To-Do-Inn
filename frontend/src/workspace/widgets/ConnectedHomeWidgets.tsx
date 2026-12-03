@@ -1,3 +1,4 @@
+import { boardSpaceKey } from '../navigation/personalSpaces.ts';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { getWorkspace } from '../../api.ts';
 import type { Board, List, Task } from '../types.ts';
@@ -17,7 +18,8 @@ export function ConnectedHomeWidgets({ storageKey, pomodoro, board, boards, list
   const [error, setError] = useState(false);
   const [version, setVersion] = useState(0);
   const taskChanges = useRef(new Map<number, boolean>());
-  const visibleBoards = boards.filter(item => item.corporate_account_id === board.corporate_account_id);
+  const space = boardSpaceKey(board);
+  const visibleBoards = boards.filter(item => boardSpaceKey(item) === space);
   const remoteIds = visibleBoards.filter(item => item.id !== board.id).map(item => item.id).join(',');
 
   useEffect(() => {

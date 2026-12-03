@@ -189,12 +189,12 @@ internal static class SaveListEndpoint
         """;
 
     private const string FindBoardSql =
-        "SELECT b.id, b.user_id FROM boards b WHERE b.id = @id AND "
+        "SELECT b.id, b.user_id FROM active_workspace_boards b WHERE b.id = @id AND "
         + BoardAccess + " FOR UPDATE OF b";
 
     private const string FindListSql = """
         SELECT b.id, b.user_id FROM task_lists l
-        JOIN boards b ON b.id = l.board_id AND b.user_id = l.user_id
+        JOIN active_workspace_boards b ON b.id = l.board_id AND b.user_id = l.user_id
         WHERE l.id = @id AND
         """ + " " + BoardAccess + " FOR UPDATE OF l";
 

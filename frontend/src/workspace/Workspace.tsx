@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createBoard, createTaskList, deleteBoard, getProfile, getSession, getWorkspace, getWorkspaceSpaceView, removeNoteImage, searchWorkspace, sendAuthRequest, updateProfile, updateWorkspace, uploadNoteImage } from '../api.ts';
+import { archivePersonalSpace, createBoard, createPersonalSpace, deletePersonalSpace, restorePersonalSpace, undoPersonalSpaceDeletion, updatePersonalSpace, createTaskList, deleteBoard, getProfile, getSession, getWorkspace, getWorkspaceSpaceView, removeNoteImage, searchWorkspace, sendAuthRequest, updateProfile, updateWorkspace, uploadNoteImage } from '../api.ts';
 import { NotificationsMenu } from '../NotificationsMenu.tsx';
 import { ListCard } from './ListCard.tsx';
 import { ListGrid } from './ListGrid.tsx';
@@ -11,14 +11,22 @@ import { ConnectedHomeWidgets } from './widgets/ConnectedHomeWidgets.tsx';
 import { PomodoroBanner, PomodoroHeader } from './pomodoro/PomodoroControls.tsx';
 import { usePomodoro } from './pomodoro/usePomodoro.ts';
 import { trackBoardVisit, trackCompletion, widgetsKey } from './widgets/homeWidgetsData.ts';
+import { CreateSpaceDialog, type SpaceDraft } from './navigation/CreateSpaceDialog.tsx';
+import { PendingSpaceDialog, SpaceDeletionDialog, SpaceUndoToast } from './navigation/SpaceDeletionDialogs.tsx';
+import { ArchivedSpaceDialog, ArchiveSpaceDialog, SpaceArchiveListDialog } from './navigation/SpaceArchiveDialogs.tsx';
+import { accentInk, boardSpaceKey, personalSpaceKey } from './navigation/personalSpaces.ts';
 import { WorkspaceSidebar } from './navigation/WorkspaceSidebar.tsx';
+import { SidebarSettingsDialog } from './navigation/SidebarSettingsDialog.tsx';
+import { WorkspaceBoards } from './navigation/WorkspaceBoards.tsx';
+import { WorkspaceSearch, type NavigationSuggestion } from './navigation/WorkspaceSearch.tsx';
+import { boardsPage, sidebarPages, readSidebarPreference, sortSidebarItems, writeSidebarPreference, type SidebarVisibility } from './navigation/sidebarSettings.ts';
 import { WorkspaceTrash } from './navigation/WorkspaceTrash.tsx';
 import { WorkspaceNoteCreator } from './WorkspaceNoteCreator.tsx';
 import { UserIcon, PlusIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, NoteIcon, ListIcon, MoonIcon, SunIcon } from '../ui/icons.tsx';
 import { listThemes, uiText } from '../ui/text.ts';
 import { imageUploadMaxBytes } from '../uploadLimits.ts';
 import brandLogo from '../../../assets/branding/ToDo-Inn-logo.svg';
-import type { Board, Flag, List, Note, Notification, Profile, ProfileDraft, SearchResult, Task, WorkspaceStorage } from './types.ts';
+import type { Board, Flag, List, Note, Notification, PersonalSpace, Profile, ProfileDraft, SearchResult, SpaceDeletionMode, Task, UndoSpace, WorkspaceStorage } from './types.ts';
 
 const accountTypeLabels = {
   individual: 'Индивидуальный аккаунт',
@@ -76,6 +84,14 @@ export function Workspace() {
   const [avatarChanged, setAvatarChanged] = useState(false);
   const [board, setBoard] = useState<Board | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
+  const [personalSpaces, setPersonalSpaces] = useState<PersonalSpace[]>([]);
+  const [spaceCreationOpen, setSpaceCreationOpen] = useState(false);
+  const [spaceSettings, setSpaceSettings] = useState<PersonalSpace | null>(null);
+  const [spaceDeletion, setSpaceDeletion] = useState(false);
+  const [spaceArchiving, setSpaceArchiving] = useState(false);
+  const [spaceArchiveOpen, setSpaceArchiveOpen] = useState(false);
+  const [undoSpaces, setUndoSpaces] = useState<UndoSpace[]>([]);
+  const [dismissedUndos, setDismissedUndos] = useState<string[]>([]);
   const [corporateAccounts, setCorporateAccounts] = useState<Array<{ id: number; role: string; name: string }>>([]);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
   const [inviteAccountId, setInviteAccountId] = useState('');
@@ -101,6 +117,22 @@ export function Workspace() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState('all');
+  const [sidebarSettingsOpen, setSidebarSettingsOpen] = useState(false);
+  const sidebarVisibilityKey = account ? `todo-inn-sidebar-visibility-${account.id}` : null;
+  const sidebarOrderKey = account && board ? `todo-inn-sidebar-order-${account.id}-${boardSpaceKey(board)}` : null;
+  const savedSidebarVisibility = useMemo(() => sidebarVisibilityKey ? readSidebarPreference<SidebarVisibility>(sidebarVisibilityKey, {}) : {}, [sidebarVisibilityKey]);
+  const savedSidebarOrder = useMemo(() => sidebarOrderKey ? readSidebarPreference<Partial<Record<'boards' | 'flags', string[]>>>(sidebarOrderKey, {}) : {}, [sidebarOrderKey]);
+  const [sidebarVisibilityOverride, setSidebarVisibility] = useState<{ key: string; value: SidebarVisibility }>();
+  const [sidebarOrderOverride, setSidebarOrder] = useState<{ key: string; value: typeof savedSidebarOrder }>();
+  const sidebarVisibility = sidebarVisibilityOverride?.key === sidebarVisibilityKey ? sidebarVisibilityOverride.value : savedSidebarVisibility;
+  const sidebarOrder = sidebarOrderOverride?.key === sidebarOrderKey ? sidebarOrderOverride.value : savedSidebarOrder;
+
+  function saveSidebarOrder(group: 'boards' | 'flags', order: string[]) {
+    if (!sidebarOrderKey) return;
+    const value = { ...sidebarOrder, [group]: order };
+    writeSidebarPreference(sidebarOrderKey, value);
+    setSidebarOrder({ key: sidebarOrderKey, value });
+  }
   const isSpaceView = filter === 'important' || filter.startsWith('flag:');
   const [spaceRevision, setSpaceRevision] = useState(0);
   const [spaceContent, setSpaceContent] = useState<{ key: string; lists: List[]; notes: Note[]; tasks: Task[] } | null>(null);
@@ -130,6 +162,7 @@ export function Workspace() {
   const activeSpaceContent = spaceContent?.key === spaceKey ? spaceContent : null;
   const visibleTasks = isSpaceView ? activeSpaceContent?.tasks : tasks;
   const tasksByList = useMemo(() => groupTasksByList(visibleTasks ?? []), [visibleTasks]);
+  const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -236,6 +269,8 @@ export function Workspace() {
           .catch(() => {});
         setBoard(workspace.board);
         setBoards(workspace.boards);
+        setPersonalSpaces(workspace.personal_spaces ?? []);
+        setUndoSpaces(workspace.undo_spaces ?? []);
         setCorporateAccounts(workspace.corporate_accounts || []);
         setFlags(workspace.flags);
         setStorage(workspace.storage ?? null);
@@ -290,19 +325,21 @@ export function Workspace() {
     setSearchLoading(true);
     setSearchResults(null);
     setSearchError('');
-    const timeout = window.setTimeout(() => {
-      searchWorkspace(query, { signal: controller.signal })
-        .then(({ results }) => { if (active && requestId === searchRequestId.current) setSearchResults(results.filter((list: SearchResult) => !removedListIds.current.has(list.id))); })
-        .catch((error) => { if (active && requestId === searchRequestId.current) setSearchError((error as Error).message); })
-        .finally(() => { if (active && requestId === searchRequestId.current) setSearchLoading(false); });
-    }, 180);
+    searchWorkspace(query, { signal: controller.signal })
+      .then(({ results }) => { if (active && requestId === searchRequestId.current) setSearchResults(results.filter((list: SearchResult) => !removedListIds.current.has(list.id))); })
+      .catch((error) => { if (active && requestId === searchRequestId.current) setSearchError((error as Error).message); })
+      .finally(() => { if (active && requestId === searchRequestId.current) setSearchLoading(false); });
 
     return () => {
       active = false;
-      window.clearTimeout(timeout);
       controller.abort();
     };
   }, [searchQuery]);
+
+  function clearWorkspaceSearch() {
+    setSearchInput('');
+    setSearchQuery('');
+  }
 
   function updateFilter(value: string) {
     setFilter(value);
@@ -322,7 +359,37 @@ export function Workspace() {
     setCalendarTaskId(null);
   }, [calendarTaskId, filter]);
 
-  const activeWidgetsKey = account && board ? widgetsKey(account.id, board.corporate_account_id) : null;
+  const nextSpaceExpiry = Math.min(...[...personalSpaces, ...undoSpaces].flatMap(space =>
+    space.delete_at ? [Date.parse(space.delete_at)] : []));
+  useEffect(() => {
+    if (board && personalSpaces.some(space => space.delete_at && personalSpaceKey(space) === boardSpaceKey(board)))
+      setSidebarSettingsOpen(false);
+  }, [board, personalSpaces]);
+  useEffect(() => {
+    if (!Number.isFinite(nextSpaceExpiry)) return;
+    let cancelled = false;
+    let timer: number;
+    async function refresh() {
+      try {
+        const workspace = await getWorkspace();
+        if (cancelled) return;
+        const currentId = Number(activeBoardId.current);
+        if (!workspace.boards.some((item: Board) => item.id === currentId)) {
+          await selectBoard(workspace.board.id, 'all');
+        } else {
+          setBoards(workspace.boards);
+          setPersonalSpaces(workspace.personal_spaces ?? []);
+          setUndoSpaces(workspace.undo_spaces ?? []);
+        }
+      } catch {
+        if (!cancelled) timer = window.setTimeout(() => void refresh(), 5000);
+      }
+    }
+    timer = window.setTimeout(() => void refresh(), Math.max(1000, nextSpaceExpiry - Date.now() + 250));
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [nextSpaceExpiry, board?.id]);
+
+  const activeWidgetsKey = account && board ? widgetsKey(account.id, boardSpaceKey(board)) : null;
   const pomodoro = usePomodoro(account?.id ?? null, activeWidgetsKey);
   useEffect(() => {
     if (activeWidgetsKey && board && filter === 'board') trackBoardVisit(activeWidgetsKey, board.id);
@@ -330,7 +397,7 @@ export function Workspace() {
 
   function recordTaskCompletion(boardId: number, taskId: number, completed: boolean) {
     const source = boards.find(item => item.id === boardId);
-    if (source && account) trackCompletion(widgetsKey(account.id, source.corporate_account_id), taskId, completed);
+    if (source && account) trackCompletion(widgetsKey(account.id, boardSpaceKey(source)), taskId, completed);
   }
 
   async function selectBoard(boardId: number, view: 'board' | 'all' = 'board', taskId: number | null = null) {
@@ -349,6 +416,8 @@ export function Workspace() {
         if (account?.id) window.localStorage.setItem(`todo-inn-last-board-${account.id}`, String(workspace.board!.id));
       } catch { /* Board selection remains active for this page. */ }
       setBoards(workspace.boards);
+      setPersonalSpaces(workspace.personal_spaces ?? []);
+      setUndoSpaces(workspace.undo_spaces ?? []);
       setCorporateAccounts(workspace.corporate_accounts || []);
       setFlags(workspace.flags);
       setStorage(workspace.storage ?? null);
@@ -362,6 +431,7 @@ export function Workspace() {
       if (requestId === workspaceRequestId.current) {
         activeBoardId.current = String(board!.id);
         if (taskId !== null) setWorkspaceNotice((error as Error).message);
+        else if (view === 'all') setWorkspaceNotice((error as Error).message);
         else setFeedback((error as Error).message);
       }
     }
@@ -472,11 +542,14 @@ export function Workspace() {
         name: boardName.trim(),
         description: boardDescription.trim(),
         board_type: boardType,
-        ...(boardType === 'corporate' ? { corporate_account_id: Number(boardCorporateAccountId) } : {}),
+        ...(boardType === 'corporate' ? { corporate_account_id: Number(boardCorporateAccountId) }
+          : { personal_space_id: board?.personal_space_id ?? null }),
       }, csrfToken);
       const workspace = await getWorkspace(createdBoard.id);
       activeBoardId.current = String(workspace.board!.id);
       setBoards(workspace.boards);
+      setPersonalSpaces(workspace.personal_spaces ?? []);
+      setUndoSpaces(workspace.undo_spaces ?? []);
       setCorporateAccounts(workspace.corporate_accounts || []);
       setBoard(workspace.board);
       try {
@@ -489,7 +562,7 @@ export function Workspace() {
       setTasks(workspace.tasks || []);
       setFilter('board');
       setActiveListId(null);
-      setSearchQuery('');
+      clearWorkspaceSearch();
       setBoardName('');
       setBoardDescription('');
       setBoardType('personal');
@@ -566,12 +639,11 @@ export function Workspace() {
     setBoardDeleteError('');
     try {
       const { replacement_board_id: replacementBoardId } = await deleteBoard(boardDeleteTarget.id, csrfToken);
-      const remainingBoards = boards.filter((item) => item.id !== boardDeleteTarget.id);
-      setBoards(remainingBoards);
+      setBoards(current => current.filter(item => item.id !== boardDeleteTarget.id));
       setBoardDeleteTarget(null);
       setBoardSettingsOpen(false);
       setEditingBoardId(null);
-      setSearchQuery('');
+      clearWorkspaceSearch();
       if (board!.id === boardDeleteTarget.id) {
         const workspace = await getWorkspace(replacementBoardId);
         activeBoardId.current = String(workspace.board!.id);
@@ -580,13 +652,15 @@ export function Workspace() {
           if (account?.id) window.localStorage.setItem(`todo-inn-last-board-${account.id}`, String(workspace.board!.id));
         } catch { /* Board selection remains active for this page. */ }
         setBoards(workspace.boards);
+        setPersonalSpaces(workspace.personal_spaces ?? []);
+        setUndoSpaces(workspace.undo_spaces ?? []);
         setCorporateAccounts(workspace.corporate_accounts || []);
         setFlags(workspace.flags);
         setStorage(workspace.storage ?? null);
         setLists(workspace.lists);
         setNotes(workspace.notes || []);
         setTasks(workspace.tasks || []);
-        setFilter('board');
+        setFilter(current => current === 'boards' ? current : 'board');
         setActiveListId(null);
       }
     } catch (error) {
@@ -616,7 +690,7 @@ export function Workspace() {
     function sharesSpace(boardId: number | string | null) {
       if (String(boardId) === String(flag.board_id)) return true;
       const target = boards.find(item => String(item.id) === String(boardId));
-      return Boolean(source && target && source.corporate_account_id === target.corporate_account_id);
+      return Boolean(source && target && boardSpaceKey(source) === boardSpaceKey(target));
     }
     if (sharesSpace(activeBoardId.current)) setFlags(appendUnique);
     setSearchResults((current) => current?.map((result) => sharesSpace(result.board_id)
@@ -865,7 +939,129 @@ export function Workspace() {
   const sidebarToggle = (
     <button className={`sidebar-toggle ${sidebarCollapsed ? 'is-collapsed' : 'is-expanded'}`} type="button" aria-label={sidebarCollapsed ? 'Показать боковую панель' : 'Скрыть боковую панель'} aria-controls="workspace-sidebar" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? 'Показать боковую панель' : 'Скрыть боковую панель'} onClick={() => setSidebarCollapsed((current) => !current)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M14 9l-3 3 3 3" /></svg></button>
   );
-  const showHome = filter === 'all' && !searchQuery.trim();
+  const showHome = filter === 'all' && !searchQuery;
+  const showBoardsPage = filter === 'boards' && !searchQuery;
+  const showSidebarToggleInHeader = showHome || showBoardsPage;
+  const spaceKeyForBoard = boardSpaceKey(board);
+  const spaceBoards = sortSidebarItems(boards.filter(item => boardSpaceKey(item) === spaceKeyForBoard), sidebarOrder.boards ?? []);
+  const selectedPersonalSpace = personalSpaces.find(space => personalSpaceKey(space) === spaceKeyForBoard);
+  const frozenSpace = selectedPersonalSpace?.delete_at || selectedPersonalSpace?.archived_at ? selectedPersonalSpace : null;
+  const spaceAccent = selectedPersonalSpace?.accent;
+  const spaceInk = spaceAccent && spaceAccent !== 'monochrome' ? accentInk(spaceAccent) : undefined;
+  const accentStyle = spaceInk ? {
+    '--space-color': spaceAccent, '--space-color-ink': spaceInk,
+    '--space-color-shade': spaceInk === '#ffffff' ? '#000000' : '#ffffff',
+  } as React.CSSProperties : undefined;
+  const spaceFlags = sortSidebarItems(flags, sidebarOrder.flags ?? []);
+
+  function openSidebarPage(value: string) {
+    clearWorkspaceSearch();
+    updateFilter(value);
+  }
+
+  function openSidebarBoard(id: number) {
+    clearWorkspaceSearch();
+    setMobileMenuOpen(false);
+    void selectBoard(id);
+  }
+
+  const navigationSuggestions: NavigationSuggestion[] = [
+    ...[...sidebarPages, boardsPage].map(page => ({
+      key: page.id, label: page.label, icon: page.icon, kind: 'Раздел', open: () => openSidebarPage(page.id),
+    })),
+    ...spaceBoards.map(item => ({
+      key: 'board:' + item.id, label: item.name, icon: 'boards' as const, kind: 'Доска', open: () => openSidebarBoard(item.id),
+    })),
+    ...spaceFlags.map(flag => ({
+      key: 'flag:' + flag.id, label: flag.name, icon: 'flag' as const, kind: 'Флаг', open: () => openSidebarPage('flag:' + flag.id),
+    })),
+  ];
+  async function createSpace(draft: SpaceDraft) {
+    const { board_id: boardId } = await createPersonalSpace(draft, csrfToken);
+    clearWorkspaceSearch();
+    setSpaceCreationOpen(false);
+    setMobileMenuOpen(false);
+    await selectBoard(boardId, 'all');
+  }
+
+  const pendingSpaceKeys = new Set(personalSpaces.filter(space => space.delete_at || space.archived_at).map(personalSpaceKey));
+  const archivedSpaceKeys = new Set(personalSpaces.filter(space => space.archived_at).map(personalSpaceKey));
+  const isArchivedBoard = (boardId: number) => {
+    const owner = boards.find(item => item.id === boardId);
+    return Boolean(owner && archivedSpaceKeys.has(boardSpaceKey(owner)));
+  };
+  const usablePersonalSpaces = new Set(boards.filter(item => item.corporate_account_id == null)
+    .map(boardSpaceKey).filter(key => !pendingSpaceKeys.has(key)));
+
+  async function reloadSpaceNavigation() {
+    try {
+      const workspace = await getWorkspace();
+      const activeId = Number(activeBoardId.current);
+      if (!workspace.boards.some((item: Board) => item.id === activeId)) {
+        await selectBoard(workspace.board.id, 'all');
+        return;
+      }
+      setBoards(workspace.boards);
+      setPersonalSpaces(workspace.personal_spaces ?? []);
+      setUndoSpaces(workspace.undo_spaces ?? []);
+    } catch (reason) {
+      setWorkspaceNotice((reason as Error).message);
+    }
+  }
+
+  async function saveSpaceSettings(draft: SpaceDraft) {
+    if (!spaceSettings) return;
+    await updatePersonalSpace(spaceSettings.id, draft, csrfToken);
+    setSpaceSettings(null);
+    await reloadSpaceNavigation();
+  }
+
+  async function deleteSpace(mode: SpaceDeletionMode, password: string) {
+    if (!spaceSettings) return;
+    const targetKey = personalSpaceKey(spaceSettings);
+    const result = await deletePersonalSpace(spaceSettings.id, mode, password, csrfToken);
+    setWorkspaceNotice('');
+    setSpaceDeletion(false);
+    setSpaceSettings(null);
+    if (mode === 'immediate') {
+      setUndoSpaces(current => [...current.filter(item => item.id !== result.id), result]);
+      if (targetKey === spaceKeyForBoard) {
+        clearWorkspaceSearch();
+        setMobileMenuOpen(false);
+        await selectBoard(result.replacement_board_id, 'all');
+        return;
+      }
+    }
+    await reloadSpaceNavigation();
+  }
+
+  async function undoSpaceDeletion(id: number) {
+    await undoPersonalSpaceDeletion(id, csrfToken);
+    setUndoSpaces(current => current.filter(space => space.id !== id));
+    setSpaceSettings(current => current?.id === id && current.delete_at ? null : current);
+    await reloadSpaceNavigation();
+  }
+
+  async function archiveSpace(reason: string) {
+    if (!spaceSettings) return;
+    const targetKey = personalSpaceKey(spaceSettings);
+    const result = await archivePersonalSpace(spaceSettings.id, reason, csrfToken);
+    setSpaceArchiving(false);
+    setSpaceSettings(null);
+    if (targetKey === spaceKeyForBoard) {
+      clearWorkspaceSearch();
+      setMobileMenuOpen(false);
+      await selectBoard(result.replacement_board_id, 'all');
+    } else await reloadSpaceNavigation();
+  }
+
+  async function restoreSpace(id: number) {
+    await restorePersonalSpace(id, csrfToken);
+    setSpaceSettings(current => current?.id === id && current.archived_at ? null : current);
+    if (personalSpaces.filter(space => space.archived_at).length === 1) setSpaceArchiveOpen(false);
+    await reloadSpaceNavigation();
+  }
+
   function openBoardCreation() {
     const organization = manageableCorporateAccounts.find(item => item.id === board?.corporate_account_id);
     setMobileMenuOpen(false);
@@ -874,33 +1070,64 @@ export function Workspace() {
     setBoardCorporateAccountId(String(organization?.id ?? manageableCorporateAccounts[0]?.id ?? ''));
     setBoardFormOpen(true);
   }
+  const editingBoard = boards.find(item => item.id === editingBoardId);
+  const canDeleteEditingBoard = Boolean(editingBoard && boards.some(item => item.id !== editingBoard.id
+    && boardSpaceKey(item) === boardSpaceKey(editingBoard)));
   const canManageBoard = (item: Board) => !item.corporate_account_id
     || corporateAccounts.some((organization) => organization.id === item.corporate_account_id && organization.role === 'owner');
 
   return (
-    <div className={`workspace-shell${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}${mobileMenuOpen ? ' is-mobile-menu-open' : ''}${registrationArrival ? ' is-registration-arrival' : ''}`} data-theme={theme}>
+    <div className={`workspace-shell${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}${mobileMenuOpen ? ' is-mobile-menu-open' : ''}${registrationArrival ? ' is-registration-arrival' : ''}`} data-theme={theme} data-space-accent={spaceAccent === 'monochrome' ? 'monochrome' : spaceAccent ? 'color' : undefined} style={accentStyle}>
       <div className="workspace-layout">
-        <WorkspaceSidebar board={board} boards={boards} organizations={corporateAccounts} flags={flags} filter={filter}
+        <WorkspaceSidebar board={board} boards={boards} personalSpaces={personalSpaces} spaceBoards={spaceBoards} organizations={corporateAccounts} flags={spaceFlags} filter={filter}
+          visibility={sidebarVisibility} onBoardOrder={order => saveSidebarOrder('boards', order)} onFlagOrder={order => saveSidebarOrder('flags', order)}
           unreadCount={unreadCount} storage={storage}
           onClose={() => setMobileMenuOpen(false)}
-          onNavigate={value => { setSearchQuery(''); updateFilter(value); }}
-          onBoard={id => { setSearchQuery(''); setMobileMenuOpen(false); void selectBoard(id); }}
-          onSpace={id => { setSearchQuery(''); setMobileMenuOpen(false); void selectBoard(id, 'all'); }}
-          onCreateBoard={openBoardCreation} onCreateFlag={async name => { await createBoardFlag(name); }}
-          onSettings={() => { setMobileMenuOpen(false); void openProfileSettings(); }} />
+          onNavigate={openSidebarPage}
+          onBoard={openSidebarBoard}
+          onSpace={id => { clearWorkspaceSearch(); setMobileMenuOpen(false); void selectBoard(id, 'all'); }}
+          onCreateBoard={openBoardCreation} onCreateSpace={() => setSpaceCreationOpen(true)}
+          onSpaceSettings={space => { setSpaceSettings(space); setSpaceDeletion(false); setSpaceArchiving(false); }} onCreateFlag={async name => { await createBoardFlag(name); }}
+          onRestoreSpace={space => setSpaceSettings(space)}
+          onOpenArchive={() => setSpaceArchiveOpen(true)}
+          onSettings={() => { if (!frozenSpace) setSidebarSettingsOpen(true); }} />
+        {spaceCreationOpen && <CreateSpaceDialog onCreate={createSpace} onClose={() => setSpaceCreationOpen(false)} />}
+        {spaceSettings && (spaceSettings.delete_at ? <PendingSpaceDialog space={spaceSettings}
+          onClose={() => setSpaceSettings(null)} onUndo={() => undoSpaceDeletion(spaceSettings.id!)} />
+          : spaceSettings.archived_at ? <ArchivedSpaceDialog space={spaceSettings}
+            onClose={() => setSpaceSettings(null)} onRestore={() => restoreSpace(spaceSettings.id!)} />
+          : spaceArchiving ? <ArchiveSpaceDialog space={spaceSettings}
+            onClose={() => setSpaceArchiving(false)} onArchive={archiveSpace} />
+          : spaceDeletion ? <SpaceDeletionDialog space={spaceSettings} onClose={() => setSpaceDeletion(false)} onDelete={deleteSpace} />
+          : <CreateSpaceDialog space={spaceSettings} onCreate={saveSpaceSettings} onClose={() => setSpaceSettings(null)}
+            onDelete={() => setSpaceDeletion(true)} onArchive={() => setSpaceArchiving(true)} canDelete={usablePersonalSpaces.size > 1} />)}
+        {spaceArchiveOpen && <SpaceArchiveListDialog spaces={personalSpaces.filter(space => space.archived_at)} boards={boards}
+          onClose={() => setSpaceArchiveOpen(false)} onOpen={id => {
+            setSpaceArchiveOpen(false); clearWorkspaceSearch(); setMobileMenuOpen(false); void selectBoard(id, 'all');
+          }} onRestore={restoreSpace} />}
+        {undoSpaces.length > 0 && <div className="workspace-space-undo-stack">
+          {undoSpaces.filter(space => !dismissedUndos.includes(space.delete_at)).map(space =>
+            <SpaceUndoToast key={space.id + ':' + space.delete_at} space={space}
+              onUndo={() => undoSpaceDeletion(space.id)} onDismiss={() => setDismissedUndos(items => [...items, space.delete_at])} />)}
+        </div>}
+        {sidebarSettingsOpen && !frozenSpace && <SidebarSettingsDialog visibility={sidebarVisibility}
+          onClose={() => setSidebarSettingsOpen(false)} onSave={value => {
+            if (!frozenSpace && sidebarVisibilityKey) {
+              writeSidebarPreference(sidebarVisibilityKey, value);
+              setSidebarVisibility({ key: sidebarVisibilityKey, value });
+            }
+            setSidebarSettingsOpen(false);
+          }} />}
         <div className="workspace-content">
       <header className="workspace-header">
         <div className="workspace-header__left">
-          {showHome && sidebarToggle}
+          {showSidebarToggleInHeader && sidebarToggle}
           <button className="mobile-menu-toggle" type="button" aria-label={mobileMenuOpen ? 'Закрыть боковую панель' : 'Открыть боковую панель'} aria-controls="workspace-sidebar" aria-expanded={mobileMenuOpen} onClick={() => { setSidebarCollapsed(false); setMobileMenuOpen((current) => !current); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         </div>
 
         <div className="workspace-header__search">
           <PomodoroHeader timer={pomodoro} />
-          <label className="workspace-search">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
-            <input type="search" placeholder="Поиск по всем доскам" aria-label="Поиск по всем доскам" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
-          </label>
+          <WorkspaceSearch query={searchInput} onQuery={setSearchInput} onSubmit={setSearchQuery} entries={navigationSuggestions} />
         </div>
 
         <div className="workspace-header__right">
@@ -934,9 +1161,9 @@ export function Workspace() {
       </aside>}
       {mobileMenuOpen && <button className="mobile-menu-backdrop" type="button" aria-label="Закрыть боковую панель" onClick={() => setMobileMenuOpen(false)} />}
 
-      {(!showHome || manageableCorporateAccounts.length > 0) && <div className="board-bar" aria-label="Текущая доска">
+      {!showBoardsPage && (!showHome || manageableCorporateAccounts.length > 0) && <div className="board-bar" aria-label="Текущая доска">
         {!showHome && sidebarToggle}
-        {manageableCorporateAccounts.length > 0 && <button className="board-bar__invite" type="button" onClick={() => {
+        {manageableCorporateAccounts.length > 0 && <button className="board-bar__invite" type="button" disabled={Boolean(frozenSpace)} onClick={() => {
           setInviteAccountId(String(manageableCorporateAccounts[0].id));
           setInviteIdentifier('');
           setInviteMessage('');
@@ -944,12 +1171,12 @@ export function Workspace() {
         }}>Пригласить участника</button>}
         {filter === 'board' && <div className="board-tab-group is-active">
           <span className="board-tab">{board.name}</span>
-          {canManageBoard(board) && <button className="board-tab-settings" type="button" aria-label="Настройки текущей доски"
+          {!frozenSpace && canManageBoard(board) && <button className="board-tab-settings" type="button" aria-label="Настройки текущей доски"
             title="Настройки доски" onClick={() => openBoardSettings(board)}><SettingsIcon /></button>}
         </div>}
       </div>}
 
-        <main className={`workspace-main${showHome ? ' workspace-main--home' : ''}`} aria-label="Рабочая область">
+        <main className={`workspace-main${showHome ? ' workspace-main--home' : ''}`} aria-label="Рабочая область" inert={Boolean(frozenSpace) && !showHome}>
           {workspaceNotice && <p className="workspace-notice" role="status">{workspaceNotice}</p>}
           {showHome ? (
             <ConnectedHomeWidgets key={activeWidgetsKey} storageKey={activeWidgetsKey!} pomodoro={pomodoro} board={board!} boards={boards}
@@ -958,10 +1185,15 @@ export function Workspace() {
                 <WorkspaceHome key={board!.id} board={board!} lists={lists} csrfToken={csrfToken} username={account!.username}
                   unreadCount={unreadCount} onInbox={() => updateFilter('inbox')}
                   onBoard={() => updateFilter('board')} onOpenTask={openWorkspaceTask} widgets={widgets}
+                  readOnly={Boolean(frozenSpace)} restoreLabel={frozenSpace?.archived_at ? 'Восстановить пространство' : 'Отменить удаление'}
+                  onRestoreSpace={() => frozenSpace && setSpaceSettings(frozenSpace)}
                   widgetLayout={widgetLayout} onWidgetLayoutChange={onWidgetLayoutChange}
                   onTaskCompletion={(taskId, completed) => trackCompletion(activeWidgetsKey!, taskId, completed)}
                   onTaskChange={() => refreshBoardData(board!.id)} />
               )} />
+          ) : showBoardsPage ? (
+            <WorkspaceBoards boards={spaceBoards} onBoard={openSidebarBoard} onCreateBoard={openBoardCreation}
+              canManageBoard={canManageBoard} onManageBoard={openBoardSettings} />
           ) : !searchQuery.trim() && filter === 'trash' ? (
             <WorkspaceTrash key={board.id} boardId={board.id} csrfToken={csrfToken} theme={theme}
               onCleared={() => { void refreshBoardData(board.id).catch(() => {}); }} />
@@ -1043,15 +1275,19 @@ export function Workspace() {
             {isSpaceView && !searchQuery.trim() && activeSpaceContent && visibleLists.length + visibleNotes.length === 0
               && <p className="workspace-search-results__message" role="status">Здесь пока ничего нет</p>}
             {searchQuery.trim() ? <div className="workspace-search-results" aria-live="polite">
+              <div className="workspace-search-results__heading">
+                <h1>Результаты поиска</h1>
+                <button className="list-option-button" type="button" onClick={clearWorkspaceSearch}>Закрыть поиск</button>
+              </div>
               {searchLoading && <p className="workspace-search-results__message">Ищем по доскам…</p>}
               {searchError && <p className="workspace-search-results__message is-error" role="alert">{searchError}</p>}
               {!searchLoading && !searchError && searchResults?.length === 0 && <p className="workspace-search-results__message">Совпадений не найдено</p>}
               {searchResults?.map((result) => <div className="workspace-search-result" data-theme={result.theme} key={`${result.board_id}:${result.id}`}>
                 <p className="workspace-search-result__board">{result.board_name}</p>
-                <ListCard list={result} tasks={result.tasks} flags={result.flags} csrfToken={csrfToken} onTaskCompletion={(id, completed) => recordTaskCompletion(result.board_id, id, completed)} onChange={() => refreshSearchResults().catch((error) => setSearchError((error as Error).message))} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} />
+                <ListCard list={result} tasks={result.tasks} flags={result.flags} csrfToken={csrfToken} archived={isArchivedBoard(result.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(result.board_id, id, completed)} onChange={() => refreshSearchResults().catch((error) => setSearchError((error as Error).message))} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} />
               </div>)}
             </div> : <ListGrid key={`${board!.id}:${filter}`} lists={visibleLists} notes={visibleNotes} renderNote={(note, dragHandle, isFullscreen = false) => <WorkspaceNoteCard note={note} flags={flags} onSave={saveNote} onTogglePin={toggleNotePinned} onDrag={dragHandle} isFullscreen={isFullscreen} />} onSwap={isSpaceView ? undefined : reorderWorkspaceCards} onMoveTask={isSpaceView ? undefined : moveTask}>
-              {(list, dragHandle, isFullscreen = false) => <ListCard list={list} flags={flags} tasks={tasksByList.get(list.id) || []} csrfToken={csrfToken} onTaskCompletion={(id, completed) => recordTaskCompletion(list.board_id, id, completed)} onChange={() => refreshBoardData(list.board_id)} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} dragHandle={dragHandle} isFullscreen={isFullscreen} />}
+              {(list, dragHandle, isFullscreen = false) => <ListCard list={list} flags={flags} tasks={tasksByList.get(list.id) || []} csrfToken={csrfToken} archived={isArchivedBoard(list.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(list.board_id, id, completed)} onChange={() => refreshBoardData(list.board_id)} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} dragHandle={dragHandle} isFullscreen={isFullscreen} />}
             </ListGrid>}
           </section>
           </>}
@@ -1073,7 +1309,7 @@ export function Workspace() {
               {[
                 ['personal', 'Личный'],
                 ['community', 'Для команды'],
-                ...(manageableCorporateAccounts.length > 0 && (!boardSettingsOpen || Boolean(boards.find((item) => item.id === editingBoardId)?.corporate_account_id)) ? [['corporate', 'Организации']] : []),
+                ...(manageableCorporateAccounts.length > 0 && (!boardSettingsOpen || Boolean(editingBoard?.corporate_account_id)) ? [['corporate', 'Организации']] : []),
               ].map(([value, label]) => <label className={`board-form-dialog__type type-choice${boardType === value ? ' is-selected' : ''}`} key={value}>
                 <input type="radio" name="board-type" value={value} checked={boardType === value} onChange={(event) => { setBoardType(event.target.value); if (event.target.value === 'corporate' && !boardCorporateAccountId) setBoardCorporateAccountId(String(manageableCorporateAccounts[0]?.id || '')); }} />
                 <BoardTypeIcon type={value} />
@@ -1082,7 +1318,7 @@ export function Workspace() {
             </fieldset>
             {boardType === 'corporate' && <label className="board-form-dialog__field"><span>Организация</span><select value={boardCorporateAccountId || String(manageableCorporateAccounts[0]?.id || '')} onChange={(event) => setBoardCorporateAccountId(event.target.value)} required>{manageableCorporateAccounts.map((organization) => <option value={organization.id} key={organization.id}>{organization.name}</option>)}</select></label>}
             {boardFormError && <p className="board-form-dialog__error" role="alert">{boardFormError}</p>}
-            {boardSettingsOpen && <><button className="board-form-dialog__delete" type="button" onClick={() => { setBoardDeleteError(''); setBoardDeleteTarget(boards.find((item) => item.id === editingBoardId) ?? null); }} disabled={creatingBoard || boards.length <= 1}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5.9L5 6m4 4v6m6-6v6" /></svg><span>Удалить доску</span></button>{boards.length <= 1 && <small className="board-form-dialog__delete-note">Нельзя удалить последнюю доску аккаунта.</small>}</>}
+            {boardSettingsOpen && <><button className="board-form-dialog__delete" type="button" onClick={() => { setBoardDeleteError(''); setBoardDeleteTarget(editingBoard ?? null); }} disabled={creatingBoard || !canDeleteEditingBoard}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5.9L5 6m4 4v6m6-6v6" /></svg><span>Удалить доску</span></button>{!canDeleteEditingBoard && <small className="board-form-dialog__delete-note">Нельзя удалить последнюю доску пространства.</small>}</>}
             <div className="board-form-dialog__actions"><button type="button" onClick={() => { setBoardFormOpen(false); setBoardSettingsOpen(false); }} disabled={creatingBoard}>Отмена</button><button type="submit" disabled={creatingBoard}>{creatingBoard ? (boardSettingsOpen ? 'Сохраняем…' : 'Создаём…') : (boardSettingsOpen ? 'Сохранить изменения' : 'Создать доску')}</button></div>
           </form>
         </section>

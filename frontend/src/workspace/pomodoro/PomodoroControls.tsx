@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CloseIcon, TimerIcon } from '../../ui/index.ts';
+import { CloseIcon, SettingsSwitch, TimerIcon } from '../../ui/index.ts';
 import { WidgetDialog } from '../widgets/WidgetDialog.tsx';
 import { WidgetNumberField, WidgetSettingsButton } from '../widgets/WidgetControls.tsx';
 import { formatRemaining, phases, remainingTime, type Phase } from './pomodoroState.ts';
@@ -58,11 +58,11 @@ function PomodoroSettingsDialog({ timer, onClose }: { timer: Pomodoro; onClose: 
       <div className="pomodoro-settings__rows">
         <label className="pomodoro-settings__row">
           <span>Автозапуск следующего этапа</span>
-          <input type="checkbox" checked={autoStart} onChange={event => setAutoStart(event.target.checked)} />
+          <SettingsSwitch checked={autoStart} onChange={setAutoStart} />
         </label>
         <label className="pomodoro-settings__row">
           <span>Звуковой сигнал</span>
-          <input type="checkbox" checked={sound} onChange={event => setSound(event.target.checked)} />
+          <SettingsSwitch checked={sound} onChange={setSound} />
         </label>
       </div>
     </fieldset>

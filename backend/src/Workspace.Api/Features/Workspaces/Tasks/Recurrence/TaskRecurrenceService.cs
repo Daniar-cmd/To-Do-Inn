@@ -69,6 +69,21 @@ internal sealed class TaskRecurrenceService(IConfiguration configuration)
             return new(RepeatStatus.SeriesMoved);
         latest = current;
 
+        await using (var pending = new NpgsqlCommand("""
+            SELECT 1 FROM task_lists l JOIN boards b ON b.id = l.board_id AND b.user_id = l.user_id
+            JOIN personal_spaces s ON s.user_id = b.user_id
+              AND (s.id = b.personal_space_id OR s.is_original AND b.personal_space_id IS NULL)
+            WHERE l.id = @list_id AND l.user_id = @owner
+              AND (s.archived_at IS NOT NULL OR s.delete_mode = 'delayed' AND s.delete_at IS NOT NULL AND s.purged_at IS NULL)
+            LIMIT 1
+            """, connection, transaction))
+        {
+            pending.Parameters.AddWithValue("list_id", latest.ListId);
+            pending.Parameters.AddWithValue("owner", ownerId);
+            if (await pending.ExecuteScalarAsync(cancellation) is not null)
+                return new(RepeatStatus.Success);
+        }
+
         var generated = 0;
         for (; generated < 366; generated++)
         {

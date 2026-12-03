@@ -48,7 +48,7 @@ public static class TaskLifecycleEndpoint
                     tasks.repeat_series_id, tasks.repeat_sequence
                 FROM tasks
                 JOIN task_lists AS lists ON lists.id = tasks.list_id AND lists.user_id = tasks.user_id
-                JOIN boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
+                JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
                 WHERE tasks.id = @task_id AND (
                     (boards.user_id = @user_id AND boards.corporate_account_id IS NULL)
                     OR EXISTS (

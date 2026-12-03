@@ -8,8 +8,8 @@ internal static class ListTrash
             DELETE FROM tasks WHERE list_id = @id RETURNING *
         )
         INSERT INTO workspace_list_trash (list_id, board_id, board_name, owner_id, deleted_by,
-            corporate_account_id, snapshot)
-        SELECT l.id, b.id, b.name, l.user_id, @user_id, b.corporate_account_id, jsonb_build_object(
+            corporate_account_id, personal_space_id, snapshot)
+        SELECT l.id, b.id, b.name, l.user_id, @user_id, b.corporate_account_id, b.personal_space_id, jsonb_build_object(
             'list', to_jsonb(l),
             'tasks', COALESCE((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.sort_order, t.id)
                 FROM removed_tasks t), '[]'::jsonb)
@@ -38,6 +38,7 @@ internal static class ListTrash
                                 scheduled_time text, repeat_interval text)
                             LEFT JOIN user_flags tf ON tf.id = (saved.value->>'flag_id')::bigint
                                 AND tf.corporate_account_id IS NOT DISTINCT FROM t.corporate_account_id
+                                AND tf.personal_space_id IS NOT DISTINCT FROM t.personal_space_id
                                 AND (t.corporate_account_id IS NOT NULL OR tf.user_id = t.owner_id)
                         ), '[]'::jsonb)
                     ) ORDER BY t.deleted_at DESC, t.list_id DESC)
@@ -47,9 +48,11 @@ internal static class ListTrash
                         is_important boolean, is_pinned boolean, sort_order int, theme text)
                     LEFT JOIN user_flags lf ON lf.id = (t.snapshot->'list'->>'flag_id')::bigint
                         AND lf.corporate_account_id IS NOT DISTINCT FROM t.corporate_account_id
+                        AND lf.personal_space_id IS NOT DISTINCT FROM t.personal_space_id
                         AND (t.corporate_account_id IS NOT NULL OR lf.user_id = t.owner_id)
                     WHERE t.deleted_by = @user_id
                         AND t.corporate_account_id IS NOT DISTINCT FROM b.corporate_account_id
+                        AND t.personal_space_id IS NOT DISTINCT FROM b.personal_space_id
                 ), '[]'::jsonb)
             ))::text AS payload FROM selected b
         )
@@ -59,5 +62,6 @@ internal static class ListTrash
         DELETE FROM workspace_list_trash
         WHERE deleted_by = @user_id
             AND corporate_account_id IS NOT DISTINCT FROM @organization
+            AND personal_space_id IS NOT DISTINCT FROM @space
         """;
 }

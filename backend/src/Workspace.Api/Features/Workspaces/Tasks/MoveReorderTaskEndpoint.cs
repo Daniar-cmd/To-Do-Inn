@@ -143,7 +143,7 @@ public static class MoveReorderTaskEndpoint
         const string sql = """
             SELECT tasks.list_id, boards.id, boards.user_id FROM tasks
             JOIN task_lists AS lists ON lists.id = tasks.list_id AND lists.user_id = tasks.user_id
-            JOIN boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
+            JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
             WHERE tasks.id = @task AND (
                 (boards.user_id = @user AND boards.corporate_account_id IS NULL)
                 OR EXISTS (

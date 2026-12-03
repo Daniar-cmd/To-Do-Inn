@@ -100,9 +100,10 @@ internal static partial class WorkspaceReadEndpoint
         , accessible_boards AS (
             SELECT b.*, jsonb_build_object(
                 'id', b.id, 'name', b.name, 'description', b.description,
-                'board_type', b.board_type, 'corporate_account_id', b.corporate_account_id
+                'board_type', b.board_type, 'corporate_account_id', b.corporate_account_id,
+                'personal_space_id', b.personal_space_id
             ) AS payload
-            FROM boards b
+            FROM active_workspace_boards b
             WHERE EXISTS (SELECT 1 FROM request_user)
               AND (
                  (b.user_id = @user_id AND b.corporate_account_id IS NULL)
@@ -164,9 +165,11 @@ internal static partial class WorkspaceReadEndpoint
 
     private const string SelectedSql = """
         , selected AS (
-            SELECT * FROM accessible_boards
-            WHERE CAST(@board_id AS bigint) IS NULL OR id = @board_id
-            ORDER BY (corporate_account_id IS NULL), is_default DESC, id
+            SELECT * FROM accessible_boards b
+            WHERE CAST(@board_id AS bigint) IS NULL OR b.id = @board_id
+            ORDER BY EXISTS (SELECT 1 FROM personal_spaces s WHERE s.user_id = @user_id AND s.archived_at IS NOT NULL
+                    AND (s.id = b.personal_space_id OR s.is_original AND b.personal_space_id IS NULL AND b.corporate_account_id IS NULL)),
+                (b.personal_space_id IS NOT NULL), (b.corporate_account_id IS NULL), b.is_default DESC, b.id
             LIMIT 1
         )
         """;
@@ -176,8 +179,22 @@ internal static partial class WorkspaceReadEndpoint
         SELECT jsonb_build_object('success', true, 'data', jsonb_build_object(
             'board', b.payload,
             'storage', ({{WorkspaceStorage.SelectSql}}),
-            'boards', (SELECT jsonb_agg(payload ORDER BY (corporate_account_id IS NULL), is_default DESC, id)
+            'boards', (SELECT jsonb_agg(payload ORDER BY (personal_space_id IS NOT NULL), (corporate_account_id IS NULL), is_default DESC, id)
                        FROM accessible_boards),
+            'personal_spaces', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'description', s.description,
+                    'accent', s.accent, 'icon', s.icon, 'icon_svg', s.icon_svg, 'is_original', s.is_original,
+                    'delete_at', s.delete_at, 'created_at', s.created_at,
+                    'archived_at', s.archived_at, 'archive_reason', s.archive_reason)
+                    ORDER BY s.archived_at NULLS FIRST, s.delete_at NULLS FIRST, s.id)
+                FROM personal_spaces s WHERE s.user_id = @user_id
+                    AND (s.delete_mode IS NULL OR s.delete_mode = 'delayed' AND s.delete_at > statement_timestamp())
+            ), '[]'::jsonb),
+            'undo_spaces', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'delete_at', s.delete_at) ORDER BY s.delete_at)
+                FROM personal_spaces s WHERE s.user_id = @user_id
+                    AND s.delete_mode = 'immediate' AND s.delete_at > statement_timestamp()
+            ), '[]'::jsonb),
             'corporate_accounts', COALESCE((
                 SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.organization_name, 'role', m.role)
                                  ORDER BY a.organization_name)
@@ -226,6 +243,7 @@ internal static partial class WorkspaceReadEndpoint
         , space_boards AS (
             SELECT b.id FROM accessible_boards b
             JOIN selected s ON s.corporate_account_id IS NOT DISTINCT FROM b.corporate_account_id
+                AND s.personal_space_id IS NOT DISTINCT FROM b.personal_space_id
         ), matched_lists AS (
             SELECT l.* FROM list_rows l JOIN space_boards b ON b.id = l.board_id
             WHERE CASE WHEN @flag_id IS NULL THEN l.is_important ELSE l.flag_id = @flag_id END

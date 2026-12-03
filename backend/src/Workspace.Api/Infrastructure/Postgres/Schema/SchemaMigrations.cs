@@ -13,6 +13,9 @@ internal static class SchemaMigrations
         ("0003_auth_rate_limits", "public.todo_inn_auth_rate_limits"),
         ("0004_workspace_flags", "public.workspace_board_flags"),
         ("0005_list_trash", "public.workspace_list_trash"),
+        ("0006_personal_spaces", "public.personal_spaces"),
+        ("0007_space_lifecycle", "public.active_workspace_boards"),
+        ("0008_space_archives", "public.personal_spaces"),
     ];
 
     internal static async Task<int> Run(string[] args)

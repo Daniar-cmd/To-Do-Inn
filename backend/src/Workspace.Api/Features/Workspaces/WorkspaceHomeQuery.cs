@@ -7,6 +7,7 @@ internal static partial class WorkspaceReadEndpoint
             SELECT b.id, b.user_id, b.name
             FROM accessible_boards b
             JOIN selected s ON s.corporate_account_id IS NOT DISTINCT FROM b.corporate_account_id
+                AND s.personal_space_id IS NOT DISTINCT FROM b.personal_space_id
         ), home_lists AS (
             SELECT l.id, l.user_id, l.board_id, l.name, l.theme, b.name AS board_name
             FROM task_lists l JOIN home_boards b ON b.id = l.board_id AND b.user_id = l.user_id

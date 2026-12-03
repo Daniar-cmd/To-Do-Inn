@@ -10,6 +10,8 @@
   @each $name, $value in v.$workspace-light {
     --workspace-#{$name}: #{$value};
   }
+  --workspace-popup-border: color-mix(in srgb, var(--workspace-border) 72%, var(--workspace-muted));
+  --workspace-popup-bg: color-mix(in srgb, var(--workspace-surface) 94%, #{v.$task-accent});
   display: flex;
   min-height: 100vh;
   min-height: 100svh;
@@ -18,6 +20,7 @@
   color: var(--workspace-text);
 
   &[data-theme='dark'] {
+    --workspace-popup-bg: #{v.$workspace-popup-dark};
     @each $name, $value in v.$workspace-dark {
       --workspace-#{$name}: #{$value};
     }
@@ -292,9 +295,9 @@
     right: 0;
     width: 230px;
     padding: 14px;
-    border: 1px solid var(--workspace-border);
+    border: 1px solid var(--workspace-popup-border);
     border-radius: 12px;
-    background: var(--workspace-surface);
+    background: var(--workspace-popup-bg);
     box-shadow: 0 12px 32px rgb(13 27 48 / 14%);
   }
 
@@ -696,6 +699,8 @@
 
     svg { width: v.$icon-size; height: v.$icon-size; }
   }
+
+  &__action--quick.list-creator__submit > svg { width: 20px; height: 20px; stroke-width: 2; }
 }
 
 @container workspace-content (max-width: 620px) {
@@ -714,6 +719,16 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
   align-items: start;
   gap: 18px;
+  &__heading {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    h1 { margin: 0; font-size: clamp(1.1rem, 3vw, 1.55rem); }
+    button { flex: none; padding-inline: 10px; }
+  }
   &__message { grid-column: 1 / -1; margin: 10px 2px; color: var(--workspace-muted); font-size: .9rem; }
   &__message.is-error { color: #b54747; }
 }

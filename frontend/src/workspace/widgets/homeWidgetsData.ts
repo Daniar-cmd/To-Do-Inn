@@ -21,8 +21,8 @@ export const initialWidgets: WidgetSettings = {
 };
 
 const inMemorySettings = new Map<string, WidgetSettings>();
-export function widgetsKey(userId: number, organizationId: number | null) {
-  return `todo-inn-widgets-v1:${userId}:${organizationId ?? 'personal'}`;
+export function widgetsKey(userId: number, space: string | number | null) {
+  return `todo-inn-widgets-v1:${userId}:${space ?? 'personal'}`;
 }
 
 export function readWidgets(key: string): WidgetSettings {

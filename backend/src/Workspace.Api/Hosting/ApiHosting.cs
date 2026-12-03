@@ -12,6 +12,7 @@ using Workspace.Api.Features.Accounts.Auth.Sessions;
 using Workspace.Api.Features.Accounts.Profile;
 using Workspace.Api.Features.Workspaces;
 using Workspace.Api.Features.Workspaces.Notes;
+using Workspace.Api.Features.Workspaces.Spaces;
 using Workspace.Api.Features.Workspaces.Tasks.Recurrence;
 using Workspace.Api.Infrastructure.Mail;
 using Workspace.Api.Infrastructure.Postgres.Sessions;
@@ -74,6 +75,7 @@ internal sealed class ApiHosting
                 builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 builder.Services.AddDistributedMemoryCache();
             }
+            builder.Services.AddHostedService<SpaceDeletionCleanup>();
             builder.Services.AddSingleton<ProfileReader>();
             builder.Services.AddMemoryCache();
             builder.Services.AddSingleton(services => new AuthPreviewLimits(

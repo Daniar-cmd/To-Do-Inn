@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.Features;
 using Npgsql;
 using NpgsqlTypes;
+using Workspace.Api.Features.Workspaces.Spaces;
 using Workspace.Api.Features.Accounts.Auth.Sessions;
 
 namespace Workspace.Api.Features.Workspaces.Notes;
@@ -150,6 +151,8 @@ internal static class NoteImageEndpoint
     private static async Task<IResult> Apply(HttpContext context, IConfiguration configuration,
         ILoggerFactory loggerFactory, long noteId, string action, Upload? upload)
     {
+        if (action != "read" && await PendingSpaceWriteGuard.RejectAsync(context, configuration,
+            JsonSerializer.SerializeToElement(new { note_id = noteId }), action) is { } frozen) return frozen;
         var cancellation = context.RequestAborted;
         var connectionString = configuration.GetConnectionString("Workspace");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -274,7 +277,7 @@ internal static class NoteImageEndpoint
         Results.Json(new { success = false, error }, statusCode: status);
 
     private const string NoteAccessSql = """
-        FROM notes n JOIN boards b ON b.id = n.board_id AND b.user_id = n.user_id
+        FROM notes n JOIN active_workspace_boards b ON b.id = n.board_id AND b.user_id = n.user_id
         WHERE n.id = @id AND (
             (b.user_id = @user_id AND b.corporate_account_id IS NULL)
             OR EXISTS (

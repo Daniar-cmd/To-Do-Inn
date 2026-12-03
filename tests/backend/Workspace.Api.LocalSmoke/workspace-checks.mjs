@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 
-export async function checkWorkspace({ call, request, sql, options, expireLimits }) {
+export async function checkWorkspace({ call, request, sql, options, expireLimits, password }) {
     expireLimits();
     const endpoint = 'workspace.php';
     const csrf = (await call('auth.php', 200, undefined, undefined, options)).csrf_token;
@@ -298,5 +298,146 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.ok((await query(200, '?board_id=' + initialBoard)).flags.some(item => item.id === source.flag.id));
     assert.equal(sql('SELECT count(*) FROM notes WHERE id = ' + note.id), '0');
     assert.equal((await query(200, '?board_id=' + initialBoard)).board.id, initialBoard);
-    console.log('Workspace access, boards, lists, task ordering, search, notes, image upload, list trash and access isolation verified.');
+    expireLimits();
+    await call(endpoint, 403, { action: 'create_space', name: 'No CSRF' }, undefined, options);
+    await post(422, 'create_space', { name: ' ', icon: 'user' });
+    await post(422, 'create_space', { name: 'Invalid color', accent: 'rgb(-1, 0, 0)' });
+    const encode = svg => Buffer.from(svg).toString('base64');
+    await post(422, 'create_space', {
+        name: 'External icon', icon: 'custom',
+        icon_svg: encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><image href="https://example.test/a"/></svg>'),
+    });
+    await post(422, 'create_space', {
+        name: 'Styled icon', icon: 'custom',
+        icon_svg: encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0" style="fill:red"/></svg>'),
+    });
+    const svg = encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#483D8B"/></svg>');
+    const { board_id: spaceBoardId } = await post(201, 'create_space', {
+        name: 'Personal space', description: 'Private space', icon: 'custom', icon_svg: svg, accent: '#483D8B',
+    });
+    const isolated = await query(200, '?board_id=' + spaceBoardId);
+    const spaceId = isolated.board.personal_space_id;
+    const space = isolated.personal_spaces.find(item => item.id === spaceId);
+    assert.deepEqual([space.name, space.description, space.icon, space.accent], ['Personal space', 'Private space', 'custom', '#483d8b']);
+    assert.match(Buffer.from(space.icon_svg, 'base64').toString(), /<circle/);
+    assert.deepEqual(isolated.flags, []);
+    assert.deepEqual(isolated.lists, []);
+    assert.equal((await query(200)).board.id, initial.board.id);
+    await remove(409, '?board_id=' + spaceBoardId);
+    const { board_id: monoBoardId } = await post(201, 'create_space', { name: 'Monochrome workspace', description: 'First line\nSecond line', icon: 'plane', accent: 'monochrome' });
+    const mono = await query(200, '?board_id=' + monoBoardId);
+    const monoSpace = mono.personal_spaces.find(item => item.id === mono.board.personal_space_id);
+    assert.deepEqual([monoSpace.icon, monoSpace.accent, monoSpace.description], ['plane', 'monochrome', 'First line\nSecond line']);
+    await call(endpoint + '?board_id=' + spaceBoardId, 404, undefined, undefined, foreign);
+    await call(endpoint, 404, { action: 'create_board', name: 'Foreign space', personal_space_id: spaceId }, foreignCsrf, foreign);
+    const { board: sibling } = await post(201, 'create_board', { name: 'Sibling board', personal_space_id: spaceId });
+    assert.equal(sibling.personal_space_id, spaceId);
+    const { flag: isolatedFlag } = await post(201, 'create_flag', { board_id: sibling.id, name: 'Isolated flag' });
+    assert.ok((await query(200, '?board_id=' + spaceBoardId)).flags.some(item => item.id === isolatedFlag.id));
+    assert.ok(!(await query(200, '?board_id=' + initialBoard)).flags.some(item => item.id === isolatedFlag.id));
+    await post(404, 'create_list', { board_id: initialBoard, name: 'Wrong space flag', flag_id: isolatedFlag.id });
+    const { list: isolatedList } = await post(201, 'create_list', {
+        board_id: spaceBoardId, name: 'Isolated list', flag_id: isolatedFlag.id, is_important: true,
+    });
+    assert.ok((await query(200, '?board_id=' + sibling.id + '&view=important')).lists.some(item => item.id === isolatedList.id));
+    assert.ok(!(await query(200, '?board_id=' + initialBoard + '&view=important')).lists.some(item => item.id === isolatedList.id));
+    await remove(200, '?list_id=' + isolatedList.id);
+    assert.ok((await query(200, trash(sibling.id))).lists.some(item => item.id === isolatedList.id && item.list.flag.id === isolatedFlag.id));
+    assert.deepEqual((await query(200, trash(initialBoard))).lists, []);
+    assert.equal((await post(200, 'clear_trash', { board_id: initialBoard })).cleared, 0);
+    assert.equal((await post(200, 'clear_trash', { board_id: sibling.id })).cleared, 1);
+    assert.equal((await remove(200, '?board_id=' + spaceBoardId)).replacement_board_id, sibling.id);
+
+    expireLimits();
+    await call(endpoint, 404, { action: 'update_space', space_id: spaceId, name: 'Foreign rename' }, foreignCsrf, foreign);
+    await post(200, 'update_space', { space_id: spaceId, name: 'Renamed space', icon: 'plane', description: 'Edited', accent: '#145980' });
+    const updatedSpace = (await query(200)).personal_spaces.find(item => item.id === spaceId);
+    assert.deepEqual([updatedSpace.name, updatedSpace.icon, updatedSpace.icon_svg, updatedSpace.accent, updatedSpace.description],
+        ['Renamed space', 'plane', null, '#145980', 'Edited']);
+    const { space_id: originalId } = await post(200, 'update_space', { name: 'Renamed original space', icon: 'book', accent: 'monochrome' });
+    assert.equal((await query(200, '?board_id=' + initialBoard)).personal_spaces.find(item => item.id === originalId).is_original, true);
+    await post(422, 'archive_space', { space_id: spaceId, reason: 'x'.repeat(241) });
+    await call(endpoint, 403, { action: 'archive_space', space_id: spaceId }, undefined, options);
+    const archiveResponse = await post(200, 'archive_space', { space_id: spaceId, reason: 'Project complete' });
+    assert.ok(Date.parse(archiveResponse.archived_at) <= Date.now());
+    assert.equal(archiveResponse.replacement_board_id, initialBoard);
+    const archivedView = await query(200, '?board_id=' + sibling.id);
+    const archiveRecord = archivedView.personal_spaces.find(item => item.id === spaceId);
+    assert.equal(archiveRecord.archive_reason, 'Project complete');
+    assert.ok(Date.parse(archiveRecord.created_at) <= Date.parse(archiveRecord.archived_at));
+    assert.ok(archivedView.boards.some(item => item.id === sibling.id));
+    assert.equal((await query(200)).board.id, initial.board.id);
+    await post(409, 'create_task', { list_id: archivedView.lists[0].id, title: 'Blocked in archive' });
+    await post(409, 'create_flag', { board_id: sibling.id, name: 'Blocked flag' });
+    await post(409, 'create_board', { personal_space_id: spaceId, name: 'Blocked board' });
+    await post(409, 'update_list', { list_id: archivedView.lists[0].id, name: 'Blocked edit' });
+    await post(404, 'update_space', { space_id: spaceId, name: 'Blocked settings' });
+    await post(409, 'delete_space', { space_id: spaceId, mode: 'delayed', password });
+    await post(409, 'archive_space', { space_id: spaceId });
+    await call(endpoint, 404, { action: 'restore_space', space_id: spaceId }, foreignCsrf, foreign);
+    await post(200, 'restore_space', { space_id: spaceId });
+    assert.equal((await query(200)).personal_spaces.find(item => item.id === spaceId).archive_reason, '');
+    await post(404, 'restore_space', { space_id: spaceId });
+    await post(200, 'archive_space', { space_id: originalId });
+    assert.ok((await query(200, '?board_id=' + initialBoard)).personal_spaces.find(item => item.id === originalId).archived_at);
+    await post(409, 'create_board', { name: 'Blocked original board' });
+    await post(200, 'restore_space', { space_id: originalId });
+    assert.equal((await query(200)).personal_spaces.find(item => item.id === originalId).archived_at, null);
+    const setDeletion = (status, id, mode, confirmation = password) =>
+        post(status, 'delete_space', { space_id: id, mode, password: confirmation });
+    await setDeletion(403, spaceId, 'delayed', 'Wrong password');
+    await call(endpoint, 403, { action: 'delete_space', space_id: spaceId, mode: 'delayed', password }, undefined, options);
+    const delayedAt = Date.now();
+    const delayed = await setDeletion(200, spaceId, 'delayed');
+    const untilDelayed = Date.parse(delayed.delete_at) - delayedAt;
+    assert.ok(untilDelayed >= 86_390_000 && untilDelayed <= 86_410_000);
+    const pending = await query(200, '?board_id=' + sibling.id);
+    assert.ok(pending.personal_spaces.some(item => item.id === spaceId && item.delete_at === delayed.delete_at));
+    const frozenList = pending.lists[0];
+    await post(409, 'create_task', { list_id: frozenList.id, title: 'Blocked in pending space' });
+    await post(409, 'create_flag', { board_id: sibling.id, name: 'Blocked flag' });
+    await post(409, 'create_board', { personal_space_id: spaceId, name: 'Blocked board' });
+    await post(409, 'update_list', { list_id: frozenList.id, name: 'Blocked edit' });
+    await post(404, 'update_space', { space_id: spaceId, name: 'Cannot edit pending' });
+    await call(endpoint, 404, { action: 'undo_space_deletion', space_id: spaceId }, foreignCsrf, foreign);
+    await post(200, 'undo_space_deletion', { space_id: spaceId });
+    assert.equal((await query(200)).personal_spaces.find(item => item.id === spaceId).delete_at, null);
+
+    const namedList = (await query(200, '?board_id=' + sibling.id)).lists[0];
+    const immediateAt = Date.now();
+    const immediate = await setDeletion(200, spaceId, 'immediate');
+    assert.ok(Date.parse(immediate.delete_at) - immediateAt >= 25_000 && Date.parse(immediate.delete_at) - immediateAt <= 35_000);
+    const hidden = await query(200);
+    assert.ok(!hidden.personal_spaces.some(item => item.id === spaceId));
+    assert.ok(!hidden.boards.some(item => item.id === sibling.id));
+    assert.ok(hidden.undo_spaces.some(item => item.id === spaceId));
+    await query(404, '?board_id=' + sibling.id);
+    await post(404, 'create_flag', { board_id: sibling.id, name: 'Not visible' });
+    await post(404, 'create_board', { personal_space_id: spaceId, name: 'No new board' });
+    await post(200, 'undo_space_deletion', { space_id: spaceId });
+    assert.ok((await query(200, '?board_id=' + sibling.id)).lists.some(item => item.id === namedList.id));
+
+    expireLimits();
+    await setDeletion(200, spaceId, 'immediate');
+    await setDeletion(200, monoSpace.id, 'delayed');
+    await post(409, 'archive_space', { space_id: originalId });
+    await setDeletion(409, originalId, 'delayed');
+    await post(200, 'undo_space_deletion', { space_id: monoSpace.id });
+    await setDeletion(200, originalId, 'immediate');
+    await query(404, '?board_id=' + initialBoard);
+    await post(200, 'undo_space_deletion', { space_id: originalId });
+    await query(200, '?board_id=' + initialBoard);
+
+    sql("UPDATE personal_spaces SET delete_at = clock_timestamp() - interval '1 second' WHERE id = " + spaceId);
+    await post(404, 'undo_space_deletion', { space_id: spaceId });
+    for (let attempt = 0; attempt < 36 && sql('SELECT count(*) FROM personal_spaces WHERE id = ' + spaceId) !== '0'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    assert.equal(sql('SELECT count(*) FROM personal_spaces WHERE id = ' + spaceId), '0');
+    assert.equal(sql('SELECT count(*) FROM boards WHERE id = ' + sibling.id), '0');
+    assert.equal(sql('SELECT count(*) FROM task_lists WHERE id = ' + namedList.id), '0');
+    expireLimits();
+    console.log('Space settings, password confirmation, delayed/immediate deletion, undo, isolation and purge verified.');
+
+    console.log('Workspace access, boards, lists, task ordering, search, notes, image upload, list trash, personal space archives and access isolation verified.');
 }

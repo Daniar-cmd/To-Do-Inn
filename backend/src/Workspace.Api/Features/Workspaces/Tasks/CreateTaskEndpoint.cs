@@ -107,7 +107,7 @@ public static class CreateTaskEndpoint
 
             const string findListSql = """
                 SELECT lists.board_id, boards.user_id FROM task_lists AS lists
-                JOIN boards ON boards.id = lists.board_id AND boards.user_id = lists.user_id
+                JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = lists.user_id
                 WHERE lists.id = @list_id AND (
                     (boards.user_id = @user_id AND boards.corporate_account_id IS NULL)
                     OR EXISTS (

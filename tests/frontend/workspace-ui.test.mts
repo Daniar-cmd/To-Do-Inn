@@ -96,6 +96,12 @@ test('workspace components render safely and guard editing/deletion event handle
     assert.match(html, /class="task-list-card__task-menu"/);
     assert.match(html, /Выполнено 1 задача/);
     assert.doesNotMatch(html, /list-delete-backdrop/);
+    const archivedList = renderToStaticMarkup(React.createElement(ListCard, {
+      list: { id: 42, board_id: 1, name: 'Archived list', description: 'Saved content', theme: 'blue' },
+      tasks: [{ id: 1, list_id: 42, title: 'Archived task', is_completed: false }], flags: [], archived: true,
+    }));
+    assert.match(archivedList, /Archived task/);
+    assert.doesNotMatch(archivedList, /Добавить новую задачу|task-list-card__composer-anchor/);
 
     const decorated = renderToStaticMarkup(React.createElement(ListTask, { task: {
       id: 3, title: 'Название', is_important: true, is_completed: false,
@@ -104,8 +110,8 @@ test('workspace components render safely and guard editing/deletion event handle
     } }));
     const line = decorated.match(/<div class="task-list-card__task-line">([\s\S]*?)<\/div>/)?.[1];
     assert.ok(line);
-    assert.ok(line.indexOf('Название') < line.indexOf('Метка') && line.indexOf('Метка') < line.indexOf('2 нояб.')
-      && line.indexOf('2 нояб.') < line.indexOf('!!!') && line.indexOf('!!!') < line.indexOf('Офис'));
+    const taskLine = ['Название', 'Метка', 'datetime="2026-11-02"', '!!!', 'Офис'].map(marker => line.toLowerCase().indexOf(marker.toLowerCase()));
+    assert.ok(taskLine.every((position, index) => position >= 0 && (index === 0 || taskLine[index - 1] < position)));
     assert.ok(decorated.indexOf('task-list-card__task-important') < decorated.indexOf('task-list-card__task-control'));
     assert.match(decorated, /class="task-list-card__task-important"[^>]*><svg[^>]*viewBox="0 0 24 24"/);
     assert.match(decorated, new RegExp(`class="task-list-card__task-description"[^>]*>${'а'.repeat(60)}…<`));

@@ -1,16 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { BoardTypeIcon, FlagIcon } from '../../ui/icons.tsx';
-import { SidebarIcon, type SidebarIconName } from './icons.tsx';
-import type { Board, Flag, WorkspaceStorage } from '../types.ts';
-
-const pages: { id: string; label: string; icon: SidebarIconName }[] = [
-  { id: 'all', label: 'Главная', icon: 'home' },
-  { id: 'inbox', label: 'Входящие', icon: 'inbox' },
-  { id: 'important', label: 'Избранное', icon: 'star' },
-  { id: 'planned', label: 'Календарь', icon: 'calendar' },
-  { id: 'activity', label: 'Продуктивность', icon: 'activity' },
-  { id: 'trash', label: 'Корзина', icon: 'trash' },
-];
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import { BoardTypeIcon, FlagIcon, SettingsIcon, TimerIcon } from '../../ui/icons.tsx';
+import { SpaceIcon } from './SpaceIcon.tsx';
+import { boardSpaceKey, originalSpace, personalSpaceKey } from './personalSpaces.ts';
+import { SidebarIcon } from './icons.tsx';
+import { boardsPage, sidebarPages, sortSidebarItems, type SidebarVisibility } from './sidebarSettings.ts';
+import { useSidebarOrder } from './useSidebarOrder.ts';
+import type { Board, Flag, PersonalSpace, WorkspaceStorage } from '../types.ts';
 
 const formatStorage = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 const bytesInMiB = 1024 * 1024;
@@ -18,6 +13,11 @@ const bytesInMiB = 1024 * 1024;
 type Props = {
   board: Board;
   boards: Board[];
+  personalSpaces: PersonalSpace[];
+  spaceBoards: Board[];
+  visibility: SidebarVisibility;
+  onBoardOrder: (order: string[]) => void;
+  onFlagOrder: (order: string[]) => void;
   organizations: { id: number; name: string }[];
   flags: Flag[];
   filter: string;
@@ -28,13 +28,17 @@ type Props = {
   onBoard: (id: number) => void;
   onSpace: (boardId: number) => void;
   onCreateBoard: () => void;
+  onCreateSpace: () => void;
+  onSpaceSettings: (space: PersonalSpace) => void;
+  onRestoreSpace: (space: PersonalSpace) => void;
+  onOpenArchive: () => void;
   onCreateFlag: (name: string) => Promise<void>;
   onSettings: () => void;
 };
 
 export function WorkspaceSidebar({
-  board, boards, organizations, flags, filter, unreadCount, storage,
-  onClose, onNavigate, onBoard, onSpace, onCreateBoard, onCreateFlag, onSettings,
+  board, boards, personalSpaces, spaceBoards, visibility, onBoardOrder, onFlagOrder, organizations, flags, filter, unreadCount, storage,
+  onClose, onNavigate, onBoard, onSpace, onCreateBoard, onCreateSpace, onSpaceSettings, onRestoreSpace, onOpenArchive, onCreateFlag, onSettings,
 }: Props) {
   const menu = useRef<HTMLDetailsElement>(null);
   const menuTrigger = useRef<HTMLElement>(null);
@@ -75,13 +79,35 @@ export function WorkspaceSidebar({
     return () => document.removeEventListener('pointerdown', cancelOutside, true);
   }, [canCancelFlag]);
 
-  const space = board.corporate_account_id ?? null;
+  const space = boardSpaceKey(board);
+  const editable = personalSpaces.some(item => item.is_original) ? personalSpaces : [originalSpace, ...personalSpaces];
   const spaces = [
-    { id: null, name: 'Личное пространство' },
-    ...organizations.filter(organization => boards.some(item => item.corporate_account_id === organization.id)),
-  ];
-  const spaceName = spaces.find(item => item.id === space)?.name ?? 'Личное пространство';
-  const spaceBoards = boards.filter(item => (item.corporate_account_id ?? null) === space);
+    ...editable.map(item => ({ ...item, key: personalSpaceKey(item), settings: item })),
+    ...organizations.map(item => ({ ...item, key: String(item.id), description: '', icon: 'boards', icon_svg: null,
+      delete_at: null, archived_at: null, settings: undefined })),
+  ].flatMap(item => {
+    const firstBoard = boards.find(candidate => boardSpaceKey(candidate) === item.key);
+    return firstBoard ? [{ ...item, firstBoard }] : [];
+  }).sort((a, b) => Number(Boolean(a.delete_at)) - Number(Boolean(b.delete_at)));
+  const selectedSpace = spaces.find(item => item.key === space);
+  const activeSpaces = spaces.filter(item => !item.archived_at);
+  const archivedSpaces = spaces.filter(item => item.archived_at);
+  const frozenSpace = selectedSpace?.delete_at || selectedSpace?.archived_at ? selectedSpace.settings : undefined;
+  useEffect(() => {
+    if (frozenSpace) setFlagEditor(null);
+  }, [Boolean(frozenSpace)]);
+  function openSettings(item: PersonalSpace, fromMenu = false) {
+    closeSpaceMenu(fromMenu);
+    onSpaceSettings(item);
+  }
+  const showBoards = visibility.boards !== false;
+  const showFlags = visibility.flags !== false;
+  const boardDrag = useSidebarOrder(onBoardOrder, showBoards && !frozenSpace ? String(space) : null);
+  const flagDrag = useSidebarOrder(onFlagOrder, showFlags && !frozenSpace ? String(space) : null);
+  const orderedBoards = boardDrag.preview ? sortSidebarItems(spaceBoards, boardDrag.preview) : spaceBoards;
+  const orderedFlags = flagDrag.preview ? sortSidebarItems(flags, flagDrag.preview) : flags;
+  const boardIds = orderedBoards.map(item => String(item.id));
+  const flagIds = orderedFlags.map(item => String(item.id));
 
   const used = storage && storage.used_bytes / bytesInMiB;
   const quota = storage && storage.quota_bytes / bytesInMiB;
@@ -89,9 +115,9 @@ export function WorkspaceSidebar({
     ? (used > 0 && used < 0.1 ? '< 0,1' : formatStorage.format(used)) + ' из ' + formatStorage.format(quota) + ' МБ'
     : '';
 
-  function closeSpaceMenu() {
+  function closeSpaceMenu(restoreFocus = true) {
     if (menu.current) menu.current.open = false;
-    menuTrigger.current?.focus();
+    if (restoreFocus) menuTrigger.current?.focus();
   }
 
   async function submitFlag(event: FormEvent<HTMLFormElement>) {
@@ -113,71 +139,102 @@ export function WorkspaceSidebar({
   return (
     <aside className="workspace-sidebar workspace-navigation" id="workspace-sidebar" aria-label="Боковая панель">
       <div className="workspace-navigation__top">
+        <div className="workspace-navigation__space-control">
         <details className="workspace-navigation__space" ref={menu}
           onKeyDown={event => { if (event.key === 'Escape' && menu.current?.open) { event.stopPropagation(); closeSpaceMenu(); } }}>
           <summary className="workspace-navigation__switcher" ref={menuTrigger}>
-            <span className="workspace-navigation__avatar"><SidebarIcon name="user" /></span>
-            <span className="workspace-navigation__space-label">{spaceName}</span>
+            <span className="workspace-navigation__avatar" data-placeholder={Boolean(selectedSpace?.settings) || undefined} aria-hidden="true">
+              <SpaceIcon icon={selectedSpace?.icon ?? 'user'} svg={selectedSpace?.icon_svg} />
+            </span>
+            <span className="workspace-navigation__space-label">{selectedSpace?.name ?? 'Личное пространство'}</span>
             <SidebarIcon name="chevron" />
           </summary>
           <div className="workspace-navigation__space-menu">
-            {spaces.map(item => {
-              const firstBoard = boards.find(candidate => (candidate.corporate_account_id ?? null) === item.id);
-              return (
-                <button key={item.id ?? 'personal'} type="button" className="workspace-navigation__row"
-                  disabled={!firstBoard} aria-current={item.id === space ? 'true' : undefined}
-                  onClick={() => { closeSpaceMenu(); if (firstBoard) onSpace(firstBoard.id); }}>
-                  <span className="workspace-navigation__icon" aria-hidden="true"><BoardTypeIcon type={item.id === null ? 'personal' : 'corporate'} /></span>
-                  <span className="workspace-navigation__row-label">{item.name}</span>
-                </button>
-              );
-            })}
+            {activeSpaces.map(item => <div key={item.key} className="workspace-navigation__space-entry" data-pending={Boolean(item.delete_at) || undefined}>
+              <button type="button" className="workspace-navigation__row"
+                aria-current={item.key === space ? 'true' : undefined}
+                onClick={() => { closeSpaceMenu(); onSpace(item.firstBoard.id); }}>
+                <span className="workspace-navigation__icon" aria-hidden="true">
+                  {item.delete_at ? <TimerIcon /> : <SpaceIcon icon={item.icon} svg={item.icon_svg} />}
+                </span>
+                <span className="workspace-navigation__row-label">
+                  {item.name}
+                  {!item.delete_at && item.description ? <small className="workspace-navigation__space-description">{item.description}</small> : null}
+                </span>
+              </button>
+              {item.settings && <button type="button" className="workspace-navigation__space-settings"
+                aria-label={`Настройки пространства «${item.name}»`} aria-haspopup="dialog"
+                onClick={() => openSettings(item.settings!, true)}><SettingsIcon /></button>}
+            </div>)}
+            {spaces.length > 0 && <hr className="workspace-navigation__space-divider" />}
+            <button type="button" className="workspace-navigation__row workspace-navigation__create-space"
+              aria-haspopup="dialog" onClick={() => { closeSpaceMenu(); onCreateSpace(); }}>
+              <SidebarIcon name="plus" /> Создать пространство
+            </button>
+            {archivedSpaces.length > 0 && <><hr className="workspace-navigation__space-divider" />
+              <button type="button" className="workspace-navigation__row workspace-navigation__archive-shortcut"
+                aria-haspopup="dialog" onClick={() => { closeSpaceMenu(); onOpenArchive(); }}>
+                <SidebarIcon name="archive" /> Архив
+              </button></>}
           </div>
         </details>
+        {selectedSpace?.settings && <button type="button" className="workspace-navigation__avatar workspace-navigation__active-settings"
+          data-pending={Boolean(selectedSpace.delete_at || selectedSpace.archived_at) || undefined} aria-label="Настройки текущего пространства"
+          aria-haspopup="dialog" onClick={() => openSettings(selectedSpace.settings!)}>
+          {selectedSpace.delete_at ? <TimerIcon /> : selectedSpace.archived_at ? <SidebarIcon name="archive" /> : <SpaceIcon icon={selectedSpace.icon} svg={selectedSpace.icon_svg} />}
+        </button>}
+        </div>
         <button className="workspace-navigation__close" type="button" aria-label="Закрыть боковую панель" onClick={onClose}>×</button>
       </div>
 
       <div className="workspace-navigation__scroll" ref={scrollRegion} tabIndex={0} role="region" aria-label="Навигация по пространству">
         <div ref={scrollContent}>
           <nav className="workspace-navigation__primary" aria-label="Разделы рабочего пространства">
-            {pages.map(page => (
-              <button key={page.id} type="button" className="workspace-navigation__row"
+            {sidebarPages.filter(page => page.id === 'all' || visibility[page.id] !== false).map(page => <Fragment key={page.id}>
+              <button type="button" className="workspace-navigation__row"
                 aria-current={filter === page.id ? 'page' : undefined} onClick={() => onNavigate(page.id)}>
                 <SidebarIcon name={page.icon} />
                 <span className="workspace-navigation__row-label">{page.label}</span>
                 {page.id === 'inbox' && unreadCount > 0 && <span className="workspace-navigation__badge">{unreadCount}</span>}
               </button>
-            ))}
+              {page.id === 'all' && frozenSpace && <button type="button" className="workspace-navigation__row workspace-navigation__restore-space"
+                onClick={() => onRestoreSpace(frozenSpace)}>{frozenSpace.archived_at ? 'Восстановить пространство' : 'Отменить удаление'}</button>}
+            </Fragment>)}
+            {!showBoards && <button type="button" className="workspace-navigation__row"
+              aria-current={filter === boardsPage.id ? 'page' : undefined} onClick={() => onNavigate(boardsPage.id)}>
+              <SidebarIcon name={boardsPage.icon} />
+              <span className="workspace-navigation__row-label">{boardsPage.label}</span>
+            </button>}
           </nav>
 
-          <section className="workspace-navigation__section" aria-labelledby="boards-heading">
+          {showBoards && <section className="workspace-navigation__section" aria-labelledby="boards-heading">
             <header className="workspace-navigation__section-header">
               <h2 id="boards-heading">Мои доски</h2>
-              <button className="workspace-navigation__add" type="button" aria-label="Создать доску" onClick={onCreateBoard}>
+              <button className="workspace-navigation__add" type="button" aria-label="Создать доску" disabled={Boolean(frozenSpace)} onClick={onCreateBoard}>
                 <SidebarIcon name="plus" />
               </button>
             </header>
-            <div className="workspace-navigation__boards">
-              {spaceBoards.map(item => (
-                <button key={item.id} type="button" className="workspace-navigation__row"
+            <div className="workspace-navigation__boards" {...boardDrag.groupProps}>
+              {orderedBoards.map(item => (
+                <button key={item.id} type="button" className="workspace-navigation__row" {...boardDrag.rowProps(String(item.id), boardIds)}
                   aria-current={filter === 'board' && item.id === board.id ? 'page' : undefined} onClick={() => onBoard(item.id)}>
                   <span className="workspace-navigation__icon" aria-hidden="true"><BoardTypeIcon type={item.board_type} /></span>
                   <span className="workspace-navigation__row-label">{item.name}</span>
                 </button>
               ))}
             </div>
-          </section>
+          </section>}
 
-          <section className="workspace-navigation__section" aria-labelledby="flags-heading">
+          {showFlags && <section className="workspace-navigation__section" aria-labelledby="flags-heading">
             <header className="workspace-navigation__section-header">
               <h2 id="flags-heading">Мои флаги</h2>
               <button className="workspace-navigation__add" type="button" ref={flagButton} aria-label={editor ? 'Отменить создание флага' : 'Добавить флаг'}
-                aria-expanded={Boolean(editor)} disabled={editor?.saving}
+                aria-expanded={Boolean(editor)} disabled={Boolean(frozenSpace) || editor?.saving}
                 onClick={() => setFlagEditor(editor ? null : { boardId: board.id, name: '', error: '', saving: false })}>
                 <SidebarIcon name="plus" />
               </button>
             </header>
-            {editor && <>
+            {editor && !frozenSpace && <>
               <form ref={flagForm} className="workspace-navigation__form" onSubmit={submitFlag}
                 onKeyDown={event => {
                   if (event.key === 'Escape' && !editor.saving) { event.stopPropagation(); setFlagEditor(null); flagButton.current?.focus(); }
@@ -191,14 +248,16 @@ export function WorkspaceSidebar({
               </form>
               {editor.error && <p className="workspace-navigation__error" role="alert">{editor.error}</p>}
             </>}
-            {flags.map(flag => (
-              <button key={flag.id} type="button" className="workspace-navigation__row"
-                aria-current={filter === 'flag:' + flag.id ? 'page' : undefined} onClick={() => onNavigate('flag:' + flag.id)}>
-                <span className="workspace-navigation__icon" aria-hidden="true"><FlagIcon color={flag.color} /></span>
-                <span className="workspace-navigation__row-label">{flag.name}</span>
-              </button>
-            ))}
-          </section>
+            <div className="workspace-navigation__boards" {...flagDrag.groupProps}>
+              {orderedFlags.map(flag => (
+                <button key={flag.id} type="button" className="workspace-navigation__row" {...flagDrag.rowProps(String(flag.id), flagIds)}
+                  aria-current={filter === 'flag:' + flag.id ? 'page' : undefined} onClick={() => onNavigate('flag:' + flag.id)}>
+                  <span className="workspace-navigation__icon" aria-hidden="true"><FlagIcon color={flag.color} /></span>
+                  <span className="workspace-navigation__row-label">{flag.name}</span>
+                </button>
+              ))}
+            </div>
+          </section>}
         </div>
       </div>
 
@@ -210,7 +269,7 @@ export function WorkspaceSidebar({
             <progress value={Math.min(used, quota)} max={quota} aria-label="Заполненность облака" aria-valuetext={usageLabel} />
           </div>
         </div>}
-        <button className="workspace-navigation__row workspace-navigation__settings" type="button" onClick={onSettings}>
+        <button className="workspace-navigation__row workspace-navigation__settings" type="button" aria-haspopup="dialog" aria-label="Настройки сайдбара" disabled={Boolean(frozenSpace)} onClick={onSettings}>
           <SidebarIcon name="settings" /><span>Настройки</span>
         </button>
       </footer>

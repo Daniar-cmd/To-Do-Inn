@@ -95,9 +95,9 @@
     top: calc(100% + 10px);
     width: 304px;
     padding: map.get(v.$spacing, 12);
-    border: 1px solid color-mix(in srgb, var(--workspace-border) 72%, var(--workspace-muted));
+    border: 1px solid var(--workspace-popup-border);
     border-radius: map.get(v.$radii, 12);
-    background: color-mix(in srgb, var(--workspace-surface) 94%, #{v.$task-accent});
+    background: var(--workspace-popup-bg);
     box-shadow: 0 14px 34px rgb(13 27 48 / 21%);
 
     .pomodoro { gap: map.get(v.$spacing, 12); padding: 0; }
@@ -150,7 +150,6 @@
 }
 
 .workspace-shell[data-theme='dark'] .pomodoro-header__panel {
-  background: color-mix(in srgb, var(--workspace-hover) 92%, #{v.$task-accent});
   box-shadow: 0 16px 36px rgb(5 10 20 / 44%);
 }
 
@@ -207,6 +206,9 @@
     & + & { border-top: 1px solid var(--workspace-border); }
     small { display: block; margin-top: 2px; color: var(--workspace-muted); font-size: .74rem; }
 
+    &:has(.ui-settings-switch) { cursor: pointer; }
+    &:has(.ui-settings-switch):hover { background: var(--workspace-hover); }
+
     .workspace-widget__number-field { width: 76px; }
 
     input[type='number'] {
@@ -221,31 +223,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    input[type='checkbox'] {
-      appearance: none;
-      display: grid;
-      width: 34px;
-      height: 20px;
-      align-items: center;
-      padding-inline: 2px;
-      border: 1px solid var(--workspace-border);
-      border-radius: 99px;
-      background: var(--workspace-surface);
-      color: var(--workspace-muted);
-      cursor: pointer;
-
-      &::before {
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-        background: currentColor;
-        content: '';
-      }
-
-      &:checked { border-color: v.$task-accent; background: v.$task-accent; color: #fff; }
-      &:checked::before { justify-self: end; }
-      &:disabled { cursor: default; opacity: .55; }
-    }
   }
 }
 

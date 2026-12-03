@@ -73,7 +73,7 @@ public static class TaskEndpoints
             WHERE id = @id OR id = (
                 SELECT b.user_id FROM tasks t
                 JOIN task_lists l ON l.id = t.list_id AND l.user_id = t.user_id AND l.board_id = t.board_id
-                JOIN boards b ON b.id = l.board_id AND b.user_id = l.user_id
+                JOIN active_workspace_boards b ON b.id = l.board_id AND b.user_id = l.user_id
                 JOIN corporate_account_members m ON m.corporate_account_id = b.corporate_account_id
                 WHERE t.id = @task AND m.user_id = @id AND m.accepted_at IS NOT NULL
             )
@@ -138,7 +138,7 @@ public static class TaskEndpoints
             const string findTask = """
                 SELECT tasks.id FROM tasks
                 JOIN task_lists AS lists ON lists.id = tasks.list_id AND lists.user_id = tasks.user_id
-                JOIN boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
+                JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
                 WHERE tasks.id = @task_id AND (
                     (boards.user_id = @user_id AND boards.corporate_account_id IS NULL)
                     OR EXISTS (

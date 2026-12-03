@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PlusIcon, UserIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, AnnotationIcon, PaperclipIcon, NoteIcon, ListIcon, LocationIcon, SunIcon, MoonIcon, FlameIcon, CloseIcon, StreakFlameIcon, FolderIcon, TargetIcon, TimerIcon, uiText, taskUrgencyLevels, ListDatePicker, ListDeleteDialog, CustomSelect } from '../ui/index.ts';
+import { PlusIcon, UserIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, AnnotationIcon, PaperclipIcon, NoteIcon, ListIcon, LocationIcon, SunIcon, MoonIcon, FlameIcon, CloseIcon, StreakFlameIcon, FolderIcon, TargetIcon, TimerIcon, SettingsSwitch, uiText, taskUrgencyLevels, ListDatePicker, ListDeleteDialog, CustomSelect } from '../ui/index.ts';
+import { SpaceDeletionDialog } from '../workspace/navigation/SpaceDeletionDialogs.tsx';
+import { ArchiveSpaceDialog, SpaceArchiveListDialog } from '../workspace/navigation/SpaceArchiveDialogs.tsx';
+import { originalSpace } from '../workspace/navigation/personalSpaces.ts';
+import { CreateSpaceDialog } from '../workspace/navigation/CreateSpaceDialog.tsx';
 import { HomeWidgets } from '../workspace/widgets/HomeWidgets.tsx';
 import { PomodoroHeader } from '../workspace/pomodoro/PomodoroControls.tsx';
 import { usePomodoro } from '../workspace/pomodoro/usePomodoro.ts';
@@ -98,9 +102,15 @@ export function DesignSystem() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [previewVersion, setPreviewVersion] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [spacePreviewOpen, setSpacePreviewOpen] = useState(false);
+  const [spaceDeletionPreviewOpen, setSpaceDeletionPreviewOpen] = useState(false);
+  const [spaceSettingsPreviewOpen, setSpaceSettingsPreviewOpen] = useState(false);
+  const [spaceArchivePreviewOpen, setSpaceArchivePreviewOpen] = useState(false);
+  const [spaceArchiveListPreviewOpen, setSpaceArchiveListPreviewOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [selectValue, setSelectValue] = useState('Личный аккаунт');
   const [completed, setCompleted] = useState(false);
+  const [switchPreview, setSwitchPreview] = useState(true);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -144,6 +154,9 @@ export function DesignSystem() {
           <div className="task-create-dialog task-create-dialog--inline"><div className="task-create-toolbar"><button type="button" className="list-option-button task-create-property-button"><FlagIcon /><span>Обычная</span></button><button type="button" className="list-option-button task-create-property-button is-selected" aria-expanded="false"><FlagIcon color="blue" /><span>Выбрана</span></button><button type="button" className="list-option-button task-create-property-button" aria-expanded="true"><AnnotationIcon /><span>Редактор открыт</span></button><button type="button" className="list-option-button task-create-property-button" disabled><LocationIcon /><span>Недоступна</span></button></div></div>
           <p className="design-library__caption">Наведите указатель или перейдите Tab: hover и клавиатурный фокус работают на настоящих классах приложения. Выбранные параметры не получают точку в углу.</p>
           <pre><code>{'<button type="button" className="list-option-button task-create-property-button is-selected" aria-expanded={false}>…</button>'}</code></pre>
+          <div className="design-library__row">
+            <label className="design-library__theme"><span>Переключатель настроек</span><SettingsSwitch checked={switchPreview} onChange={setSwitchPreview} /></label>
+          </div>
         </Section>
         <Section id="motion" title="Анимации: попробовать руками">
           <ToolbarPreview key={previewVersion} />
@@ -153,6 +166,27 @@ export function DesignSystem() {
           <p className="design-library__caption">Подъём задачи · {values['--ui-motion-task-drag']}. Соседние строки плавно занимают новое место во время движения.</p>
         </Section>
         <Section id="blocks" title="Готовые блоки">
+          <div className="design-library__row">
+            <button type="button" className="list-option-button" onClick={() => setSpacePreviewOpen(true)}>Настройки нового пространства</button>
+            <button type="button" className="list-option-button" onClick={() => setSpaceSettingsPreviewOpen(true)}>Действия пространства</button>
+            <button type="button" className="list-option-button" onClick={() => setSpaceDeletionPreviewOpen(true)}>Удаление пространства</button>
+            <button type="button" className="list-option-button" onClick={() => setSpaceArchiveListPreviewOpen(true)}>Список архива</button>
+          </div>
+          {spacePreviewOpen && <CreateSpaceDialog onCreate={async () => setSpacePreviewOpen(false)} onClose={() => setSpacePreviewOpen(false)} />}
+          {spaceSettingsPreviewOpen && <CreateSpaceDialog space={{ ...originalSpace, id: 1 }}
+            onCreate={async () => setSpaceSettingsPreviewOpen(false)} onClose={() => setSpaceSettingsPreviewOpen(false)}
+            onDelete={() => { setSpaceSettingsPreviewOpen(false); setSpaceDeletionPreviewOpen(true); }}
+            onArchive={() => { setSpaceSettingsPreviewOpen(false); setSpaceArchivePreviewOpen(true); }} canDelete />}
+          {spaceArchivePreviewOpen && <ArchiveSpaceDialog space={originalSpace}
+            onClose={() => setSpaceArchivePreviewOpen(false)} onArchive={async () => setSpaceArchivePreviewOpen(false)} />}
+          {spaceArchiveListPreviewOpen && <SpaceArchiveListDialog
+            spaces={[{ ...originalSpace, id: 1, name: 'Завершённый проект', created_at: '2026-11-01T10:00:00Z', archived_at: '2026-12-01T10:00:00Z', archive_reason: 'Проект завершён' }]}
+            boards={[{ id: 1, name: 'Первая доска', description: '', board_type: 'personal', corporate_account_id: null }]}
+            onClose={() => setSpaceArchiveListPreviewOpen(false)} onOpen={() => setSpaceArchiveListPreviewOpen(false)}
+            onRestore={async () => setSpaceArchiveListPreviewOpen(false)} />}
+          {spaceDeletionPreviewOpen && <SpaceDeletionDialog space={originalSpace}
+            onClose={() => setSpaceDeletionPreviewOpen(false)} onDelete={async () => setSpaceDeletionPreviewOpen(false)} />}
+
           <div className="design-library__blocks">
             <div className="design-library__panel"><h3>Режим создания</h3><CreationModePreview /></div>
             <div className="design-library__panel"><h3>Заметка</h3><WorkspaceNoteCard note={{ id: 1, board_id: 1, title: 'Идея для проекта', annotation: 'Короткая подпись под заголовком', body: 'Основной текст заметки отображается с сохранением переносов строк.', created_at: '2026-11-10T12:00:00Z', is_important: true, is_pinned: false, sort_order: 0, theme: 'violet', image: null, flag: { id: 1, name: 'В работе', color: 'violet' } }} /></div>

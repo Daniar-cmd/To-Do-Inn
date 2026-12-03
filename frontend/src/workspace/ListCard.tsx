@@ -10,13 +10,14 @@ import { TaskBadges } from './TaskBadges.tsx';
 import { ListCardCompleted, ListCardCreated, ListCardIntro } from './ListCardContent.tsx';
 import type { Flag, List, Task } from './types.ts';
 
-export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, onFlagCreated, onTogglePin, onTaskCompletion, dragHandle, isFullscreen = false }: {
+export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, onFlagCreated, onTogglePin, onTaskCompletion, dragHandle, isFullscreen = false, archived = false }: {
   list: List; tasks: Task[]; flags: Flag[]; csrfToken: string;
   onChange: () => Promise<unknown> | void; onDeleted: (list: List, unavailable?: boolean) => void;
   onFlagCreated: (flag: Flag) => void; onTogglePin: (list: List, pinned: boolean) => Promise<unknown> | void;
   onTaskCompletion?: (taskId: number, completed: boolean) => void;
   dragHandle?: { disabled: boolean; locked: boolean; onPointerDown: React.PointerEventHandler<HTMLElement>; onOpen: React.MouseEventHandler<HTMLElement> };
   isFullscreen?: boolean;
+  archived?: boolean;
 }) {
   const [taskName, setTaskName] = useState('');
   const [taskDescription, setTaskDescription] = useState('');
@@ -347,10 +348,10 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
       <div className="task-list-card__edit-actions"><button type="button" className="task-list-card__cancel" disabled={savingDetails} onClick={() => setEditing(false)}>Отмена</button><button type="submit" disabled={savingDetails}>{savingDetails ? 'Сохраняем…' : 'Сохранить'}</button></div>
     </form> : <>
        <ListCardIntro list={list} />
-          <div className={`task-list-card__composer-anchor${taskEntryOpen && isFullscreen ? ' is-expanded' : ''}`}>
+          {!archived && <div className={`task-list-card__composer-anchor${taskEntryOpen && isFullscreen ? ' is-expanded' : ''}`}>
             <form className="task-list-card__add" onSubmit={addTask}><input ref={taskTriggerRef} aria-label="Добавить новую задачу" placeholder="Добавить новую задачу" maxLength={240} value={taskName} disabled={addingTask} onClick={() => setTaskEntryOpen(true)} onChange={(event) => { setTaskName(event.target.value); if (event.target.value) setTaskEntryOpen(true); }} /><button type="submit" aria-label="Добавить задачу" disabled={addingTask}>Добавить</button></form>
             {isFullscreen && <div ref={taskInlineComposerRef} className={`task-list-card__inline-composer${taskEntryOpen ? ' is-open' : ''}`} />}
-         </div>
+         </div>}
        {pending.length > 0 && <div className="task-list-card__section-label">ЗАДАЧИ</div>}
         <ul data-list-id={list.id} data-board-id={list.board_id} className={`task-list-card__tasks${completed.length === 0 ? ' has-no-completed' : ''}`}>{pending.map((task) => <ListTask key={task.id} task={task} csrfToken={csrfToken} onToggle={toggleTask} onChange={onChange} onReorder={reorderTask} onDelete={() => { setTaskDeleteTarget(task); setTaskDeleteError(''); }} animating={animatingTasks.has(task.id)} nativeDrag={!dragHandle || isFullscreen} isFullscreen={isFullscreen} />)}</ul>
        {completed.length > 0 && <ListCardCompleted count={completed.length} expanded={showDone} onToggle={() => setShowDone(value => !value)}>
@@ -359,7 +360,7 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
       {error && <p role="alert" className="task-list-card__error">{error}</p>}
     </>}
   </article>
-  {taskEntryOpen && createPortal(<div className={isFullscreen ? 'task-create-overlay is-inline' : 'workspace-shell task-create-overlay'} data-theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme || 'light'} onMouseDown={(event) => {
+  {!archived && taskEntryOpen && createPortal(<div className={isFullscreen ? 'task-create-overlay is-inline' : 'workspace-shell task-create-overlay'} data-theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme || 'light'} onMouseDown={(event) => {
     if (event.target === event.currentTarget) closeTaskComposer();
   }}>
     <form className={`task-create-dialog${isFullscreen ? ' task-create-dialog--inline' : ''}`} role="dialog" aria-modal={isFullscreen ? undefined : true} aria-label="Добавить новую задачу" onSubmit={addTask} onKeyDown={(event) => {
@@ -463,7 +464,7 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
       </div>
     </form>
     {error && <p className="task-create-error" role="alert">{error}</p>}
-  </div>, isFullscreen ? taskInlineComposerRef.current || document.body : document.body)}
+  </div>, isFullscreen ? taskInlineComposerRef.current || document.body : articleRef.current?.closest('.workspace-shell') ?? document.body)}
   {confirmingDelete && <ListDeleteDialog id={`delete-list-title-${list.id}`} title="Переместить список в корзину?" error={error} busy={deleting} confirmLabel="Удалить" onClose={() => setConfirmingDelete(false)} onConfirm={handleDeleteList} theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme}>
     Список и его задачи будут храниться в корзине до её очистки.
   </ListDeleteDialog>}

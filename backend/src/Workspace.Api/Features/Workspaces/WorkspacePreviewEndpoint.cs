@@ -9,6 +9,7 @@ using Workspace.Api.Features.Workspaces.Boards;
 using Workspace.Api.Features.Workspaces.Cards;
 using Workspace.Api.Features.Workspaces.Notes;
 using Workspace.Api.Features.Workspaces.Tasks;
+using Workspace.Api.Features.Workspaces.Spaces;
 
 namespace Workspace.Api.Features.Workspaces;
 
@@ -69,8 +70,13 @@ internal static class WorkspacePreviewEndpoint
         {
             if (await limits.RejectWorkspaceAsync(context, session.Id, write: true) is { } rejected) return rejected;
             var (board, _, list, _) = ReadQuery(request.QueryString);
+            var deletingBoard = board is not null;
+            var targetId = ParsePositiveId(board ?? list) ?? 0;
+            var deletion = JsonSerializer.SerializeToElement(new { id = targetId });
+            if (await PendingSpaceWriteGuard.RejectAsync(context, configuration, deletion,
+                deletingBoard ? "delete_board" : "delete_list") is { } frozen) return frozen;
             return await DeleteWorkspaceEndpoint.DeleteFromQuery(context, configuration, loggerFactory,
-                board is not null, ParsePositiveId(board ?? list) ?? 0);
+                deletingBoard, targetId);
         }
         if (request.ContentLength > BodyLimit) return Error(413, "Request is too large");
 
@@ -98,6 +104,10 @@ internal static class WorkspacePreviewEndpoint
             var action = input.ValueKind == JsonValueKind.Object ? Text(input, "action") : null;
             if (await limits.RejectWorkspaceAsync(context, session.Id, write: true, invite: action == "invite_member") is { } rejected)
                 return rejected;
+            if (action == "delete_space" && await limits.RejectProfilePasswordAsync(context, session.Id) is { } passwordLimit)
+                return passwordLimit;
+            if (await PendingSpaceWriteGuard.RejectAsync(context, configuration, input, action) is { } frozen)
+                return frozen;
             return action switch
             {
                 "clear_trash" => await DeleteWorkspaceEndpoint.ClearTrash(context, configuration, loggerFactory, input),
@@ -110,6 +120,9 @@ internal static class WorkspacePreviewEndpoint
                 "create_note" or "update_note" => await SaveNoteEndpoint.SaveFromRequest(context, configuration, loggerFactory, input, action == "update_note"),
                 "set_note_pinned" or "set_list_pinned" or "reorder_workspace_item" or "reorder_list"
                     => await CardLayoutEndpoint.ChangeFromRequest(context, configuration, loggerFactory, input, action),
+                "create_space" or "update_space" => await SaveSpaceEndpoint.Save(context, configuration, loggerFactory, input, action == "update_space"),
+                "delete_space" or "undo_space_deletion" => await SpaceDeletionEndpoint.Change(context, configuration, loggerFactory, input, action == "undo_space_deletion"),
+                "archive_space" or "restore_space" => await SpaceArchiveEndpoint.Change(context, configuration, loggerFactory, input, action == "restore_space"),
                 "create_flag" => await CreateFlagEndpoint.CreateFromRequest(context, configuration, loggerFactory, input),
                 "invite_member" => await InviteMemberEndpoint.InviteFromRequest(context, configuration, loggerFactory, input),
                 _ => Error(400, "Unknown action"),

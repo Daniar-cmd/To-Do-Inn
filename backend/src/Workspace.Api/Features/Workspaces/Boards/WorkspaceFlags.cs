@@ -11,8 +11,8 @@ internal static class WorkspaceFlags
     {
         if (flagId is null && newFlag.Length == 0) return null;
         const string insert = """
-            INSERT INTO user_flags (board_id, user_id, corporate_account_id, name)
-            SELECT id, user_id, corporate_account_id, @name FROM boards WHERE id = @board
+            INSERT INTO user_flags (board_id, user_id, corporate_account_id, personal_space_id, name)
+            SELECT id, user_id, corporate_account_id, personal_space_id, @name FROM active_workspace_boards WHERE id = @board
             RETURNING id, name, color
             """;
         const string select = """

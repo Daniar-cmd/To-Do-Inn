@@ -199,7 +199,7 @@ internal static class CardLayoutEndpoint
 
     private static string FindBoardSql(string table) => $"""
         SELECT b.id, b.user_id, b.lists_order_customized
-        FROM {table} c JOIN boards b ON b.id = c.board_id AND b.user_id = c.user_id
+        FROM {table} c JOIN active_workspace_boards b ON b.id = c.board_id AND b.user_id = c.user_id
         WHERE c.id = @id AND (
             (b.user_id = @user_id AND b.corporate_account_id IS NULL)
             OR EXISTS (

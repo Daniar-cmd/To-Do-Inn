@@ -73,8 +73,13 @@ psql -X -q -v ON_ERROR_STOP=1 -c 'ALTER TABLE tasks DROP COLUMN smoke_unexpected
 test "$(psql -X -Atc 'SELECT count(*) FROM public.users')" = 0
 psql -X -q -v ON_ERROR_STOP=1 -f tests/backend/Workspace.Api.LocalSmoke/preservation-fixture.sql
 workspace_fingerprint() {
-    pg_dump --data-only --no-owner --no-acl --exclude-table='public.todo_inn_*' --exclude-table=public.workspace_list_trash --exclude-table-data=public.user_flags \
-        | awk '$1 != "\\restrict" && $1 != "\\unrestrict"' | shasum -a 256
+    {
+        pg_dump --data-only --no-owner --no-acl --exclude-table='public.todo_inn_*' \
+            --exclude-table='public.personal_spaces*' --exclude-table=public.workspace_list_trash \
+            --exclude-table-data=public.user_flags --exclude-table-data=public.boards \
+            | awk '$1 != "\\restrict" && $1 != "\\unrestrict"'
+        psql -X -Atc "SELECT to_jsonb(b) - 'personal_space_id' FROM boards b ORDER BY id"
+    } | shasum -a 256
 }
 psql -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO user_flags (board_id, user_id, name)
     SELECT id, user_id, 'Preserved flag' FROM boards WHERE name = 'Старая доска';
@@ -457,7 +462,7 @@ console.log('Login, corporate account selection, logout and password reset throu
 await checkRegistration({ call, request, sql, readMail, expireLimits,
     existingUsername: username, existingEmail: email, existingPassword: recoveredPassword,
     largestAvatar, oversizedAvatar, avatarLimit });
-await checkWorkspace({ call, request, sql, options: authOptions, expireLimits });
+await checkWorkspace({ call, request, sql, options: authOptions, expireLimits, password: recoveredPassword });
 await checkAuthLimits({ call, request, sql, expireLimits });
 const persisted = await call(auth, 200, undefined, undefined, authOptions);
 writeFileSync(process.env.TODO_INN_SMOKE_SESSION, JSON.stringify({

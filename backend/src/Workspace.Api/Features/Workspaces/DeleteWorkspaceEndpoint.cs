@@ -71,12 +71,14 @@ internal static class DeleteWorkspaceEndpoint
         CancellationToken cancellation)
     {
         long? organizationId;
+        long? personalSpaceId;
         bool isDefault;
         await using (var find = Command(transaction, FindBoardSql, ("id", boardId), ("user_id", userId)))
         await using (var row = await find.ExecuteReaderAsync(cancellation))
         {
             if (!await row.ReadAsync(cancellation)) return Error(404, "Доска не найдена.");
             organizationId = row.IsDBNull(0) ? null : row.GetInt64(0);
+            personalSpaceId = row.IsDBNull(3) ? null : row.GetInt64(3);
             isDefault = row.GetBoolean(1);
             if (organizationId is not null && (row.IsDBNull(2) || row.GetString(2) != "owner"))
                 return Error(403, "Только owner может управлять досками организации и приглашать участников.");
@@ -84,6 +86,7 @@ internal static class DeleteWorkspaceEndpoint
 
         await using var replacementQuery = Command(transaction, ReplacementSql, ("id", boardId), ("user_id", userId));
         replacementQuery.Parameters.Add("organization", NpgsqlDbType.Bigint).Value = (object?)organizationId ?? DBNull.Value;
+        replacementQuery.Parameters.Add("space", NpgsqlDbType.Bigint).Value = (object?)personalSpaceId ?? DBNull.Value;
         if (await replacementQuery.ExecuteScalarAsync(cancellation) is not long replacement)
             return Error(409, "Нельзя удалить последнюю доску.");
 
@@ -126,15 +129,18 @@ internal static class DeleteWorkspaceEndpoint
         CancellationToken cancellation)
     {
         long? organizationId;
+        long? personalSpaceId;
         await using (var find = Command(transaction, FindBoardSql, ("id", boardId), ("user_id", userId)))
         await using (var row = await find.ExecuteReaderAsync(cancellation))
         {
             if (!await row.ReadAsync(cancellation)) return Error(404, "Доска не найдена.");
             organizationId = row.IsDBNull(0) ? null : row.GetInt64(0);
+            personalSpaceId = row.IsDBNull(3) ? null : row.GetInt64(3);
         }
 
         await using var clear = Command(transaction, ListTrash.ClearSql, ("user_id", userId));
         clear.Parameters.Add("organization", NpgsqlDbType.Bigint).Value = (object?)organizationId ?? DBNull.Value;
+        clear.Parameters.Add("space", NpgsqlDbType.Bigint).Value = (object?)personalSpaceId ?? DBNull.Value;
         var count = await clear.ExecuteNonQueryAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return Results.Json(new { success = true, data = new { cleared = count } });
@@ -151,8 +157,8 @@ internal static class DeleteWorkspaceEndpoint
         Results.Json(new { success = false, error }, statusCode: status);
 
     private const string FindBoardSql = """
-        SELECT b.corporate_account_id, b.is_default, m.role
-        FROM boards b
+        SELECT b.corporate_account_id, b.is_default, m.role, b.personal_space_id
+        FROM active_workspace_boards b
         LEFT JOIN corporate_account_members m ON m.corporate_account_id = b.corporate_account_id
             AND m.user_id = @user_id AND m.accepted_at IS NOT NULL
         WHERE b.id = @id AND (
@@ -162,10 +168,11 @@ internal static class DeleteWorkspaceEndpoint
         """;
 
     private const string ReplacementSql = """
-        SELECT id FROM boards
+        SELECT id FROM active_workspace_boards
         WHERE id <> @id AND (
             corporate_account_id = @organization OR
-            (CAST(@organization AS bigint) IS NULL AND corporate_account_id IS NULL AND user_id = @user_id)
+            (CAST(@organization AS bigint) IS NULL AND corporate_account_id IS NULL AND user_id = @user_id
+             AND personal_space_id IS NOT DISTINCT FROM @space)
         )
         ORDER BY is_default DESC, created_at, id
         LIMIT 1 FOR UPDATE
@@ -174,7 +181,7 @@ internal static class DeleteWorkspaceEndpoint
     private const string FindListSql = """
         SELECT l.id
         FROM task_lists l
-        JOIN boards b ON b.id = l.board_id AND b.user_id = l.user_id
+        JOIN active_workspace_boards b ON b.id = l.board_id AND b.user_id = l.user_id
         WHERE l.id = @id AND (
             (b.corporate_account_id IS NULL AND b.user_id = @user_id)
             OR EXISTS (

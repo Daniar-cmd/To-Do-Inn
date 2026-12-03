@@ -64,7 +64,7 @@ function HomeMetric({ icon, label, value, onClick }: {
     : <div className="workspace-home__metric">{content}</div>;
 }
 
-export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, onInbox, onBoard, onOpenTask, onTaskChange, onTaskCompletion, widgets, widgetLayout, onWidgetLayoutChange }: {
+export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, onInbox, onBoard, onOpenTask, onTaskChange, onTaskCompletion, widgets, widgetLayout, onWidgetLayoutChange, readOnly = false, restoreLabel = 'Отменить удаление', onRestoreSpace }: {
   board: Board;
   lists: List[];
   csrfToken: string;
@@ -78,6 +78,9 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
   widgets: HomeWidgetCards;
   widgetLayout: HomeWidgetLayout;
   onWidgetLayoutChange: (layout: HomeWidgetLayout) => void;
+  readOnly?: boolean;
+  restoreLabel?: string;
+  onRestoreSpace?: () => void;
 }) {
   const [now, setNow] = useState(() => new Date());
   const [selectedDay, setSelectedDay] = useState<string | null>();
@@ -357,13 +360,14 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
     <section className="workspace-home" aria-labelledby="workspace-home-title">
       <header className="workspace-page-heading workspace-home__intro">
         <h1 id="workspace-home-title" className="workspace-page-heading__title"><span>{firstName ? `${greeting}, ${firstName}` : greeting}</span><span className="workspace-home__greeting-emoji">{emoji}</span></h1>
-        <button ref={quickButton} type="button" className="list-creator__submit workspace-page-heading__action workspace-home__quick-toggle"
+        {readOnly ? <button type="button" className="list-creator__submit workspace-page-heading__action workspace-page-heading__action--quick workspace-home__quick-toggle"
+          onClick={onRestoreSpace}>{restoreLabel}</button> : <button ref={quickButton} type="button" className="list-creator__submit workspace-page-heading__action workspace-page-heading__action--quick workspace-home__quick-toggle"
           aria-expanded={quickOpen} aria-controls={quickOpen ? 'home-quick-entry' : undefined}
-          onClick={quickOpen ? closeQuickEntry : openQuickEntry}><PlusIcon />Быстрая запись</button>
+          onClick={quickOpen ? closeQuickEntry : openQuickEntry}><PlusIcon />Быстрая запись</button>}
         <p>Давайте приступим к ежедневным делам</p>
       </header>
 
-      {quickOpen && <form ref={quickForm} id="home-quick-entry" className="workspace-home__quick" onSubmit={createTask} onKeyDown={event => {
+      {!readOnly && quickOpen && <form ref={quickForm} id="home-quick-entry" className="workspace-home__quick" onSubmit={createTask} onKeyDown={event => {
         if (event.key === 'Escape' && !quickBusy) closeQuickEntry();
       }}>
         {lists.length ? <>
@@ -376,19 +380,19 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
         {quickError && <p role="alert">{quickError}</p>}
       </form>}
 
-      {error && <div className="workspace-home__error" role="alert">
+      {error && <div className="workspace-home__error" role="alert" inert={readOnly}>
         <p>{error}</p>
         <button className="list-option-button" type="button" onClick={() => setRevision(value => value + 1)}>Повторить</button>
       </div>}
 
-      <div className="workspace-home__metrics" aria-label="Сводка">
+      <div className="workspace-home__metrics" aria-label="Сводка" inert={readOnly}>
         <HomeMetric icon={<ListIcon />} value={data ? data.task_count - Number(Boolean(completing)) : null} label="Всего задач" />
         <HomeMetric icon={<SidebarIcon name="inbox" />} value={unreadCount} label="Во входящих" onClick={onInbox} />
         <HomeMetric icon={<SidebarIcon name="calendar" />} value={completedCount ?? null} label="Выполнено на этой неделе" />
         <HomeMetric icon={<SidebarIcon name="activity" />} value={percentText} label="Продуктивность за неделю" />
       </div>
 
-      <HomeWidgetGrid cards={cards} layout={widgetLayout} onChange={onWidgetLayoutChange} />
+      <HomeWidgetGrid cards={cards} layout={widgetLayout} onChange={onWidgetLayoutChange} readOnly={readOnly} />
     </section>
   );
 }

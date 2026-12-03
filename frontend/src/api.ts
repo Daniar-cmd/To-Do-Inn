@@ -1,4 +1,4 @@
-import type { List, Task, WorkspaceHomeData } from './workspace/types.ts';
+import type { List, SpaceDeletionMode, Task, UndoSpace, WorkspaceHomeData } from './workspace/types.ts';
 
 const authEndpoint = '/api/auth.php';
 const workspaceEndpoint = '/api/workspace.php';
@@ -118,6 +118,30 @@ export async function removeNoteImage(noteId: number | string, csrfToken: string
     method: 'DELETE', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrfToken },
   });
   return readResponse(response);
+}
+
+export async function createPersonalSpace(data: Record<string, unknown>, csrfToken: string): Promise<{ board_id: number }> {
+  return request(workspaceEndpoint, { method: 'POST', data: { action: 'create_space', ...data }, csrfToken });
+}
+
+export function updatePersonalSpace(spaceId: number | null, fields: Record<string, unknown>, csrfToken: string) {
+  return updateWorkspace({ ...fields, action: 'update_space', space_id: spaceId }, csrfToken);
+}
+
+export function deletePersonalSpace(spaceId: number | null, mode: SpaceDeletionMode, password: string, csrfToken: string): Promise<UndoSpace & { replacement_board_id: number }> {
+  return updateWorkspace({ action: 'delete_space', space_id: spaceId, mode, password }, csrfToken);
+}
+
+export function undoPersonalSpaceDeletion(spaceId: number, csrfToken: string) {
+  return updateWorkspace({ action: 'undo_space_deletion', space_id: spaceId }, csrfToken);
+}
+
+export function archivePersonalSpace(spaceId: number | null, reason: string, csrfToken: string): Promise<{ id: number; archived_at: string; replacement_board_id: number }> {
+  return updateWorkspace({ action: 'archive_space', space_id: spaceId, reason }, csrfToken);
+}
+
+export function restorePersonalSpace(spaceId: number, csrfToken: string): Promise<{ id: number }> {
+  return updateWorkspace({ action: 'restore_space', space_id: spaceId }, csrfToken);
 }
 
 export async function createBoard(data: Record<string, unknown>, csrfToken: string) {

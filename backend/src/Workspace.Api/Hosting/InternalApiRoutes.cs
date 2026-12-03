@@ -9,6 +9,8 @@ using Workspace.Api.Features.Workspaces.Boards;
 using Workspace.Api.Features.Workspaces.Cards;
 using Workspace.Api.Features.Workspaces.Notes;
 using Workspace.Api.Features.Workspaces.Tasks;
+using Workspace.Api.Features.Workspaces.Spaces;
+using System.Text.Json;
 
 namespace Workspace.Api.Hosting;
 
@@ -83,6 +85,30 @@ internal sealed class InternalApiRoutes(IConfiguration configuration, bool publi
             if (entry.Value < now) seenNonces.TryRemove(entry.Key, out _);
         if (!seenNonces.TryAdd(nonce, issuedAt + 30)) return Results.Unauthorized();
         new WorkspaceActor(userId).Attach(context.HttpContext);
+        if (request.Path.Value is not "/internal/workspace/read" and not "/internal/handshake")
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(buffer.AsMemory(0, length));
+                var input = document.RootElement;
+                if (input.ValueKind == JsonValueKind.Object)
+                {
+                    var action = input.TryGetProperty("action", out var value) && value.ValueKind == JsonValueKind.String
+                        ? value.GetString() : request.Path.Value switch
+                        {
+                            "/internal/boards/save" => input.TryGetProperty("update", out var update) && update.ValueKind == JsonValueKind.True ? "update_board" : "create_board",
+                            "/internal/lists/save" => input.TryGetProperty("update", out var update) && update.ValueKind == JsonValueKind.True ? "update_list" : "create_list",
+                            "/internal/notes/save" => input.TryGetProperty("note_id", out var note) && note.ValueKind != JsonValueKind.Null ? "update_note" : "create_note",
+                            "/internal/flags/create" => "create_flag",
+                            "/internal/workspace/delete" => input.TryGetProperty("board", out var board) && board.ValueKind == JsonValueKind.True ? "delete_board" : "delete_list",
+                            _ => null,
+                        };
+                    if (await PendingSpaceWriteGuard.RejectAsync(context.HttpContext, configuration, input, action) is { } frozen)
+                        return frozen;
+                }
+            }
+            catch (JsonException) { /* The endpoint reports malformed JSON. */ }
+        }
         return await next(context);
     }
 }

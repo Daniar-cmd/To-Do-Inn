@@ -88,9 +88,9 @@ internal static class CreateFlagEndpoint
         Results.Json(new { success = false, error }, statusCode: status);
 
     private const string InsertSql = """
-        INSERT INTO user_flags (user_id, board_id, corporate_account_id, name)
-        SELECT b.user_id, b.id, b.corporate_account_id, @name
-        FROM boards b
+        INSERT INTO user_flags (user_id, board_id, corporate_account_id, personal_space_id, name)
+        SELECT b.user_id, b.id, b.corporate_account_id, b.personal_space_id, @name
+        FROM active_workspace_boards b
         WHERE b.id = @board_id AND (
             (b.user_id = @user_id AND b.corporate_account_id IS NULL)
             OR EXISTS (
