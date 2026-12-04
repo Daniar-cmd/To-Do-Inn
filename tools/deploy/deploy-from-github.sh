@@ -38,6 +38,8 @@ fi
 
 cd "$work/source"
 npm ci --no-audit --no-fund
+npm run typecheck
+npm run test:frontend
 npm run build
 dotnet publish backend/src/Workspace.Api/Workspace.Api.csproj -c Release -r linux-x64 --self-contained true \
     -o "$work/release/api" /p:UseAppHost=true
