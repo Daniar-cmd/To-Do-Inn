@@ -1,0 +1,12 @@
+[Unit]
+Description=Check To Do Inn master for a new release
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+Persistent=true
+RandomizedDelaySec=1min
+Unit=todo-inn-deploy.service
+
+[Install]
+WantedBy=timers.target
