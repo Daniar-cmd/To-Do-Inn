@@ -141,7 +141,7 @@ export function RecoveryPage() {
           <PasswordField id="recovery-confirm-password" label="Повторите новый пароль" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} visible={visiblePasswords} onToggle={() => setVisiblePasswords((current) => !current)} autoComplete="new-password" placeholder="Повторите пароль" />
         </div>}
         {message && <p className="auth-form__submit-warning" role="alert">{message}</p>}
-        <button className="auth-form__submit" type="submit" disabled={!csrfToken || busy || !password || !confirmation}>{busy ? 'Сохраняем…' : 'Сохранить новый пароль'}</button>
+        <button className="auth-form__submit" type="submit" disabled={!csrfToken || busy || !password || !confirmation}>{busy ? 'Сохраняем…' : 'Сохрани'}</button>
       </form>}
       {step === 'sent' && <p className="auth-form__status" role="status">Проверьте папки «Входящие» и «Спам». Ссылка действует 30 минут.</p>}
       {step === 'complete' && <p className="auth-form__status" role="status">Пароль успешно изменён.</p>}

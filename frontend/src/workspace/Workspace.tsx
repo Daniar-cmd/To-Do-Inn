@@ -14,8 +14,10 @@ import { trackBoardVisit, trackCompletion, widgetsKey } from './widgets/homeWidg
 import { CreateSpaceDialog, type SpaceDraft } from './navigation/CreateSpaceDialog.tsx';
 import { PendingSpaceDialog, SpaceDeletionDialog, SpaceUndoToast } from './navigation/SpaceDeletionDialogs.tsx';
 import { ArchivedSpaceDialog, ArchiveSpaceDialog, SpaceArchiveListDialog } from './navigation/SpaceArchiveDialogs.tsx';
-import { accentInk, boardSpaceKey, personalSpaceKey } from './navigation/personalSpaces.ts';
+import { accentInk, boardSpaceKey, originalSpace, personalSpaceKey } from './navigation/personalSpaces.ts';
+import { MoveDestinationPicker } from './MoveDestinationPicker.tsx';
 import { WorkspaceSidebar } from './navigation/WorkspaceSidebar.tsx';
+import { SidebarIcon } from './navigation/icons.tsx';
 import { SidebarSettingsDialog } from './navigation/SidebarSettingsDialog.tsx';
 import { WorkspaceBoards } from './navigation/WorkspaceBoards.tsx';
 import { WorkspaceSearch, type NavigationSuggestion } from './navigation/WorkspaceSearch.tsx';
@@ -101,6 +103,7 @@ export function Workspace() {
   const [inviting, setInviting] = useState(false);
   const [boardFormOpen, setBoardFormOpen] = useState(false);
   const [boardSettingsOpen, setBoardSettingsOpen] = useState(false);
+  const [boardMoveOpen, setBoardMoveOpen] = useState(false);
   const [editingBoardId, setEditingBoardId] = useState<number | null>(null);
   const [boardDeleteTarget, setBoardDeleteTarget] = useState<Board | null>(null);
   const [boardDeleteError, setBoardDeleteError] = useState('');
@@ -400,10 +403,10 @@ export function Workspace() {
     if (source && account) trackCompletion(widgetsKey(account.id, boardSpaceKey(source)), taskId, completed);
   }
 
-  async function selectBoard(boardId: number, view: 'board' | 'all' = 'board', taskId: number | null = null) {
+  async function selectBoard(boardId: number, view: 'board' | 'all' = 'board', taskId: number | null = null, force = false) {
     const requestId = ++workspaceRequestId.current;
     activeBoardId.current = String(boardId);
-    if (String(boardId) === String(board!.id)) {
+    if (!force && String(boardId) === String(board!.id)) {
       setFilter(view);
       setCalendarTaskId(taskId);
       return;
@@ -582,7 +585,28 @@ export function Workspace() {
     setBoardType(item.board_type || 'personal');
     setBoardCorporateAccountId(item.corporate_account_id ? String(item.corporate_account_id) : '');
     setBoardFormError('');
+    setBoardMoveOpen(false);
     setBoardSettingsOpen(true);
+  }
+
+  async function moveListToBoard(item: List, targetBoardId: number) {
+    await updateWorkspace({ action: 'move_list', list_id: item.id, target_board_id: targetBoardId }, csrfToken);
+    await refreshBoardData(item.board_id);
+    if (searchQuery.trim()) await refreshSearchResults();
+    if (isSpaceView) setSpaceRevision(current => current + 1);
+  }
+
+  async function moveNoteToBoard(item: Note, targetBoardId: number) {
+    await updateWorkspace({ action: 'move_note', note_id: item.id, target_board_id: targetBoardId }, csrfToken);
+    await refreshBoardData(item.board_id);
+    if (isSpaceView) setSpaceRevision(current => current + 1);
+  }
+
+  async function deleteNote(item: Note) {
+    await updateWorkspace({ action: 'delete_note', note_id: item.id }, csrfToken);
+    setNotes(current => current.filter(note => note.id !== item.id));
+    await refreshBoardData(item.board_id);
+    if (isSpaceView) setSpaceRevision(current => current + 1);
   }
 
   async function handleInviteMember(event: React.FormEvent<HTMLFormElement>) {
@@ -941,7 +965,6 @@ export function Workspace() {
   );
   const showHome = filter === 'all' && !searchQuery;
   const showBoardsPage = filter === 'boards' && !searchQuery;
-  const showSidebarToggleInHeader = showHome || showBoardsPage;
   const spaceKeyForBoard = boardSpaceKey(board);
   const spaceBoards = sortSidebarItems(boards.filter(item => boardSpaceKey(item) === spaceKeyForBoard), sidebarOrder.boards ?? []);
   const selectedPersonalSpace = personalSpaces.find(space => personalSpaceKey(space) === spaceKeyForBoard);
@@ -1073,6 +1096,12 @@ export function Workspace() {
   const editingBoard = boards.find(item => item.id === editingBoardId);
   const canDeleteEditingBoard = Boolean(editingBoard && boards.some(item => item.id !== editingBoard.id
     && boardSpaceKey(item) === boardSpaceKey(editingBoard)));
+  const boardMoveDestinations = editingBoard && editingBoard.corporate_account_id == null ?
+    (personalSpaces.some(space => space.is_original) || !boards.some(item => item.corporate_account_id == null && item.personal_space_id == null)
+      ? personalSpaces : [originalSpace, ...personalSpaces])
+    .filter(space => !space.delete_at && !space.archived_at && personalSpaceKey(space) !== boardSpaceKey(editingBoard))
+    .map(space => ({ id: space.is_original || space.id == null ? 'original' : String(space.id), name: space.name, description: space.description })) : [];
+  const canMoveEditingBoard = canDeleteEditingBoard && boardMoveDestinations.length > 0;
   const canManageBoard = (item: Board) => !item.corporate_account_id
     || corporateAccounts.some((organization) => organization.id === item.corporate_account_id && organization.role === 'owner');
 
@@ -1080,13 +1109,14 @@ export function Workspace() {
     <div className={`workspace-shell${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}${mobileMenuOpen ? ' is-mobile-menu-open' : ''}${registrationArrival ? ' is-registration-arrival' : ''}`} data-theme={theme} data-space-accent={spaceAccent === 'monochrome' ? 'monochrome' : spaceAccent ? 'color' : undefined} style={accentStyle}>
       <div className="workspace-layout">
         <WorkspaceSidebar board={board} boards={boards} personalSpaces={personalSpaces} spaceBoards={spaceBoards} organizations={corporateAccounts} flags={spaceFlags} filter={filter}
-          visibility={sidebarVisibility} onBoardOrder={order => saveSidebarOrder('boards', order)} onFlagOrder={order => saveSidebarOrder('flags', order)}
+          visibility={sidebarVisibility} onBoardOrder={order => saveSidebarOrder('boards', order)}
           unreadCount={unreadCount} storage={storage}
           onClose={() => setMobileMenuOpen(false)}
           onNavigate={openSidebarPage}
           onBoard={openSidebarBoard}
           onSpace={id => { clearWorkspaceSearch(); setMobileMenuOpen(false); void selectBoard(id, 'all'); }}
           onCreateBoard={openBoardCreation} onCreateSpace={() => setSpaceCreationOpen(true)}
+          onBoardSettings={openBoardSettings} canManageBoard={canManageBoard}
           onSpaceSettings={space => { setSpaceSettings(space); setSpaceDeletion(false); setSpaceArchiving(false); }} onCreateFlag={async name => { await createBoardFlag(name); }}
           onRestoreSpace={space => setSpaceSettings(space)}
           onOpenArchive={() => setSpaceArchiveOpen(true)}
@@ -1121,7 +1151,7 @@ export function Workspace() {
         <div className="workspace-content">
       <header className="workspace-header">
         <div className="workspace-header__left">
-          {showSidebarToggleInHeader && sidebarToggle}
+          {sidebarToggle}
           <button className="mobile-menu-toggle" type="button" aria-label={mobileMenuOpen ? 'Закрыть боковую панель' : 'Открыть боковую панель'} aria-controls="workspace-sidebar" aria-expanded={mobileMenuOpen} onClick={() => { setSidebarCollapsed(false); setMobileMenuOpen((current) => !current); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         </div>
 
@@ -1160,21 +1190,6 @@ export function Workspace() {
         <a className="legacy-update-notice__action" href="/pages/register.html?upgrade=1">Обновить</a>
       </aside>}
       {mobileMenuOpen && <button className="mobile-menu-backdrop" type="button" aria-label="Закрыть боковую панель" onClick={() => setMobileMenuOpen(false)} />}
-
-      {!showBoardsPage && (!showHome || manageableCorporateAccounts.length > 0) && <div className="board-bar" aria-label="Текущая доска">
-        {!showHome && sidebarToggle}
-        {manageableCorporateAccounts.length > 0 && <button className="board-bar__invite" type="button" disabled={Boolean(frozenSpace)} onClick={() => {
-          setInviteAccountId(String(manageableCorporateAccounts[0].id));
-          setInviteIdentifier('');
-          setInviteMessage('');
-          setInviteDialogOpen(true);
-        }}>Пригласить участника</button>}
-        {filter === 'board' && <div className="board-tab-group is-active">
-          <span className="board-tab">{board.name}</span>
-          {!frozenSpace && canManageBoard(board) && <button className="board-tab-settings" type="button" aria-label="Настройки текущей доски"
-            title="Настройки доски" onClick={() => openBoardSettings(board)}><SettingsIcon /></button>}
-        </div>}
-      </div>}
 
         <main className={`workspace-main${showHome ? ' workspace-main--home' : ''}`} aria-label="Рабочая область" inert={Boolean(frozenSpace) && !showHome}>
           {workspaceNotice && <p className="workspace-notice" role="status">{workspaceNotice}</p>}
@@ -1284,10 +1299,10 @@ export function Workspace() {
               {!searchLoading && !searchError && searchResults?.length === 0 && <p className="workspace-search-results__message">Совпадений не найдено</p>}
               {searchResults?.map((result) => <div className="workspace-search-result" data-theme={result.theme} key={`${result.board_id}:${result.id}`}>
                 <p className="workspace-search-result__board">{result.board_name}</p>
-                <ListCard list={result} tasks={result.tasks} flags={result.flags} csrfToken={csrfToken} archived={isArchivedBoard(result.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(result.board_id, id, completed)} onChange={() => refreshSearchResults().catch((error) => setSearchError((error as Error).message))} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} />
+                <ListCard list={result} tasks={result.tasks} flags={result.flags} boards={spaceBoards} csrfToken={csrfToken} archived={isArchivedBoard(result.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(result.board_id, id, completed)} onChange={() => refreshSearchResults().catch((error) => setSearchError((error as Error).message))} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} onMove={moveListToBoard} />
               </div>)}
-            </div> : <ListGrid key={`${board!.id}:${filter}`} lists={visibleLists} notes={visibleNotes} renderNote={(note, dragHandle, isFullscreen = false) => <WorkspaceNoteCard note={note} flags={flags} onSave={saveNote} onTogglePin={toggleNotePinned} onDrag={dragHandle} isFullscreen={isFullscreen} />} onSwap={isSpaceView ? undefined : reorderWorkspaceCards} onMoveTask={isSpaceView ? undefined : moveTask}>
-              {(list, dragHandle, isFullscreen = false) => <ListCard list={list} flags={flags} tasks={tasksByList.get(list.id) || []} csrfToken={csrfToken} archived={isArchivedBoard(list.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(list.board_id, id, completed)} onChange={() => refreshBoardData(list.board_id)} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} dragHandle={dragHandle} isFullscreen={isFullscreen} />}
+            </div> : <ListGrid key={`${board!.id}:${filter}`} lists={visibleLists} notes={visibleNotes} renderNote={(note, dragHandle, isFullscreen = false) => <WorkspaceNoteCard note={note} flags={flags} boards={spaceBoards} onSave={saveNote} onTogglePin={toggleNotePinned} onMove={moveNoteToBoard} onDelete={deleteNote} onDrag={dragHandle} isFullscreen={isFullscreen} />} onSwap={isSpaceView ? undefined : reorderWorkspaceCards} onMoveTask={isSpaceView ? undefined : moveTask}>
+              {(list, dragHandle, isFullscreen = false) => <ListCard list={list} flags={flags} boards={spaceBoards} tasks={tasksByList.get(list.id) || []} csrfToken={csrfToken} archived={isArchivedBoard(list.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(list.board_id, id, completed)} onChange={() => refreshBoardData(list.board_id)} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} onMove={moveListToBoard} dragHandle={dragHandle} isFullscreen={isFullscreen} />}
             </ListGrid>}
           </section>
           </>}
@@ -1305,21 +1320,34 @@ export function Workspace() {
           <form onSubmit={boardSettingsOpen ? handleUpdateBoard : handleCreateBoard}>
             <label className="board-form-dialog__field"><span>Название доски <b aria-hidden="true">*</b></span><input autoFocus required maxLength={60} value={boardName} onChange={(event) => setBoardName(event.target.value)} placeholder="Например, Домашние дела" /></label>
             <label className="board-form-dialog__field"><span>Описание <small>необязательно</small></span><textarea maxLength={2000} value={boardDescription} onChange={(event) => setBoardDescription(event.target.value)} placeholder="Кратко опишите назначение доски" /></label>
-            <fieldset className="board-form-dialog__types type-choice-grid"><legend>Для кого эта доска?</legend>
+            {!boardSettingsOpen && <fieldset className="board-form-dialog__types type-choice-grid"><legend>Для кого эта доска?</legend>
               {[
                 ['personal', 'Личный'],
-                ['community', 'Для команды'],
                 ...(manageableCorporateAccounts.length > 0 && (!boardSettingsOpen || Boolean(editingBoard?.corporate_account_id)) ? [['corporate', 'Организации']] : []),
               ].map(([value, label]) => <label className={`board-form-dialog__type type-choice${boardType === value ? ' is-selected' : ''}`} key={value}>
                 <input type="radio" name="board-type" value={value} checked={boardType === value} onChange={(event) => { setBoardType(event.target.value); if (event.target.value === 'corporate' && !boardCorporateAccountId) setBoardCorporateAccountId(String(manageableCorporateAccounts[0]?.id || '')); }} />
                 <BoardTypeIcon type={value} />
                 <span>{label}</span>
               </label>)}
-            </fieldset>
-            {boardType === 'corporate' && <label className="board-form-dialog__field"><span>Организация</span><select value={boardCorporateAccountId || String(manageableCorporateAccounts[0]?.id || '')} onChange={(event) => setBoardCorporateAccountId(event.target.value)} required>{manageableCorporateAccounts.map((organization) => <option value={organization.id} key={organization.id}>{organization.name}</option>)}</select></label>}
+            </fieldset>}
+            {!boardSettingsOpen && boardType === 'corporate' && <label className="board-form-dialog__field"><span>Организация</span><select value={boardCorporateAccountId || String(manageableCorporateAccounts[0]?.id || '')} onChange={(event) => setBoardCorporateAccountId(event.target.value)} required>{manageableCorporateAccounts.map((organization) => <option value={organization.id} key={organization.id}>{organization.name}</option>)}</select></label>}
             {boardFormError && <p className="board-form-dialog__error" role="alert">{boardFormError}</p>}
-            {boardSettingsOpen && <><button className="board-form-dialog__delete" type="button" onClick={() => { setBoardDeleteError(''); setBoardDeleteTarget(editingBoard ?? null); }} disabled={creatingBoard || !canDeleteEditingBoard}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5.9L5 6m4 4v6m6-6v6" /></svg><span>Удалить доску</span></button>{!canDeleteEditingBoard && <small className="board-form-dialog__delete-note">Нельзя удалить последнюю доску пространства.</small>}</>}
-            <div className="board-form-dialog__actions"><button type="button" onClick={() => { setBoardFormOpen(false); setBoardSettingsOpen(false); }} disabled={creatingBoard}>Отмена</button><button type="submit" disabled={creatingBoard}>{creatingBoard ? (boardSettingsOpen ? 'Сохраняем…' : 'Создаём…') : (boardSettingsOpen ? 'Сохранить изменения' : 'Создать доску')}</button></div>
+            {boardSettingsOpen && !canDeleteEditingBoard && <small className="board-form-dialog__delete-note">Нельзя удалить последнюю доску пространства.</small>}
+            {boardSettingsOpen && boardMoveOpen && <MoveDestinationPicker title="Переместить доску в пространство" destinations={boardMoveDestinations} disabled={creatingBoard}
+              onClose={() => setBoardMoveOpen(false)} onError={setBoardFormError} onMove={async id => {
+                if (!editingBoardId) return;
+                await updateWorkspace({ action: 'move_board', board_id: editingBoardId, target_space_id: id === 'original' ? null : Number(id) }, csrfToken);
+                setBoardSettingsOpen(false);
+                await selectBoard(editingBoardId, 'all', null, true);
+              }} />}
+            <div className="board-form-dialog__actions">
+              {boardSettingsOpen && <div className="board-form-dialog__lifecycle-actions">
+                <button className="workspace-card-settings__action is-danger" type="button" aria-label="Удалить доску" title="Удалить доску" onClick={() => { setBoardDeleteError(''); setBoardDeleteTarget(editingBoard ?? null); }} disabled={creatingBoard || !canDeleteEditingBoard}><SidebarIcon name="trash" /></button>
+                <button className="workspace-card-settings__action" type="button" aria-label="Архивировать доску — пока недоступно" title="Архивировать доску — скоро" disabled><SidebarIcon name="archive" /></button>
+                <button className="workspace-card-settings__action" type="button" aria-label="Переместить доску" title="Переместить доску" aria-expanded={boardMoveOpen} onClick={() => setBoardMoveOpen(value => !value)} disabled={creatingBoard || !canMoveEditingBoard}><SidebarIcon name="boards" /></button>
+              </div>}
+              <button type="button" onClick={() => { setBoardFormOpen(false); setBoardSettingsOpen(false); }} disabled={creatingBoard}>Отмена</button><button type="submit" disabled={creatingBoard}>{creatingBoard ? (boardSettingsOpen ? 'Сохраняем…' : 'Создаём…') : (boardSettingsOpen ? 'Сохрани' : 'Создать доску')}</button>
+            </div>
           </form>
         </section>
       </div>}
@@ -1364,7 +1392,7 @@ export function Workspace() {
             <label className="profile-settings-dialog__field"><span>Тема по умолчанию</span><select value={profileDraft.preferred_theme} onChange={(event) => setProfileDraft((current) => current ? ({ ...current, preferred_theme: event.target.value }) : current)}><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="system">Как в системе</option></select></label>
             <details className="profile-settings-dialog__password"><summary>Изменить пароль</summary><div className="profile-settings-dialog__password-fields"><p>После смены пароля потребуется войти заново на всех устройствах.</p><label className="profile-settings-dialog__field"><span>Текущий пароль</span><input type="password" autoComplete="current-password" value={profileDraft.current_password} onChange={(event) => setProfileDraft((current) => current ? ({ ...current, current_password: event.target.value }) : current)} /></label><div className="profile-settings-dialog__two-columns"><label className="profile-settings-dialog__field"><span>Новый пароль</span><input type="password" autoComplete="new-password" value={profileDraft.new_password} onChange={(event) => setProfileDraft((current) => current ? ({ ...current, new_password: event.target.value }) : current)} /></label><label className="profile-settings-dialog__field"><span>Повторите новый пароль</span><input type="password" autoComplete="new-password" value={profileDraft.confirm_password} onChange={(event) => setProfileDraft((current) => current ? ({ ...current, confirm_password: event.target.value }) : current)} /></label></div></div></details>
             {profileError && <p className="profile-settings-dialog__error" role="alert">{profileError}</p>}
-            <div className="profile-settings-dialog__actions"><button type="button" onClick={() => setProfileSettingsOpen(false)} disabled={profileSaving}>Отмена</button><button type="submit" disabled={profileSaving}>{profileSaving ? 'Сохраняем…' : 'Сохранить настройки'}</button></div>
+            <div className="profile-settings-dialog__actions"><button type="button" onClick={() => setProfileSettingsOpen(false)} disabled={profileSaving}>Отмена</button><button type="submit" disabled={profileSaving}>{profileSaving ? 'Сохраняем…' : 'Сохрани'}</button></div>
           </form>}
         </section>
       </div>}

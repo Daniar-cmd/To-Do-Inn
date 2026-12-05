@@ -11,6 +11,7 @@ import { usePomodoro } from '../workspace/pomodoro/usePomodoro.ts';
 import { initialWidgets } from '../workspace/widgets/homeWidgetsData.ts';
 import { ArchivedListCard } from '../workspace/ArchivedListCard.tsx';
 import { WorkspaceNoteCard } from '../workspace/WorkspaceNoteCard.tsx';
+import type { Note } from '../workspace/types.ts';
 
 const sections = [['principles', 'Правила'], ['colors', 'Цвета'], ['type', 'Типографика'], ['geometry', 'Размеры'], ['icons', 'Иконки'], ['buttons', 'Кнопки'], ['motion', 'Анимации'], ['blocks', 'Блоки'], ['home-widgets', 'Виджеты'], ['copy', 'Тексты']];
 const palette = [['bg', 'Фон страницы'], ['surface', 'Поверхность'], ['text', 'Основной текст'], ['muted', 'Вторичный текст'], ['border', 'Граница'], ['hover', 'Наведение']];
@@ -93,6 +94,26 @@ function CreationModePreview() {
     </div>
     <p className="design-library__caption">Кнопка меняет режим и подпись поля. Пример не отправляет данные.</p>
   </div>;
+}
+
+function CardMenuPreview() {
+  const [note, setNote] = useState<Note>({ id: 1, board_id: 1, title: 'Идея для проекта', annotation: 'Короткая подпись под заголовком', body: 'Основной текст заметки отображается с сохранением переносов строк.', created_at: '2026-11-10T12:00:00Z', is_important: true, is_pinned: false, sort_order: 0, theme: 'violet', image: null, flag: { id: 1, name: 'В работе', color: 'violet' } });
+  const [visible, setVisible] = useState(true);
+  const boards = [
+    { id: 1, name: 'Первая доска', description: '', board_type: 'personal', corporate_account_id: null },
+    { id: 2, name: 'Вторая доска', description: '', board_type: 'personal', corporate_account_id: null },
+  ];
+  return <>
+    {visible ? <WorkspaceNoteCard note={note} boards={boards} flags={[{ id: 1, name: 'В работе', color: 'violet' }]}
+      onTogglePin={async (_, pinned) => setNote(current => ({ ...current, is_pinned: pinned }))}
+      onMove={async (_, boardId) => setNote(current => ({ ...current, board_id: boardId }))}
+      onDelete={async () => setVisible(false)}
+      onSave={async (_, fields) => setNote(current => ({ ...current, title: fields.title, body: fields.body,
+        annotation: fields.annotation, is_important: fields.is_important, theme: fields.theme,
+        flag: fields.flag_id ? { id: 1, name: 'В работе', color: 'violet' } : null }))} />
+      : <button className="list-option-button" type="button" onClick={() => setVisible(true)}>Восстановить пример</button>}
+    <p className="design-library__caption">Карандаш или ПКМ открывают одно меню. Закрепление остаётся в меню, перенос раскрывает доски справа, настройки открываются по центру. Все действия в примере локальные.</p>
+  </>;
 }
 
 export function DesignSystem() {
@@ -189,7 +210,7 @@ export function DesignSystem() {
 
           <div className="design-library__blocks">
             <div className="design-library__panel"><h3>Режим создания</h3><CreationModePreview /></div>
-            <div className="design-library__panel"><h3>Заметка</h3><WorkspaceNoteCard note={{ id: 1, board_id: 1, title: 'Идея для проекта', annotation: 'Короткая подпись под заголовком', body: 'Основной текст заметки отображается с сохранением переносов строк.', created_at: '2026-11-10T12:00:00Z', is_important: true, is_pinned: false, sort_order: 0, theme: 'violet', image: null, flag: { id: 1, name: 'В работе', color: 'violet' } }} /></div>
+            <div className="design-library__panel"><h3>Заметка и меню действий</h3><CardMenuPreview /></div>
             <div className="design-library__panel"><h3>Карточка списка</h3><article className="task-list-card" data-theme="blue"><div className="task-list-card__intro"><h2>Работа над проектом</h2><p className="task-list-card__description">Пример текущей карточки и строки задачи.</p></div><ul className="task-list-card__tasks"><li><div className={`task-list-card__task${completed ? ' is-completed' : ''}`}><span className="task-list-card__task-important" aria-label="Важная задача"><StarIcon /></span><span className="task-list-card__task-control"><input type="checkbox" aria-label="Отметить пример задачи выполненным" checked={completed} onChange={(event) => setCompleted(event.target.checked)} /><span className="task-list-card__task-mark" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><path d="m5 10 3.2 3.2L15 6.5" /></svg></span></span><div className="task-list-card__task-content"><div className="task-list-card__task-line"><span className="task-list-card__task-title">{completed ? 'Готово: библиотека интерфейса' : 'Собрать библиотеку интерфейса'}</span></div></div></div></li></ul><span className="task-list-card__flag-tag is-blue">Дизайн</span></article><p className="design-library__caption">Та же звезда и классы строки задачи, что на рабочем экране. Флажок меняет только локальный пример.</p></div>
             <div className="design-library__panel">
               <header className="workspace-page-heading">

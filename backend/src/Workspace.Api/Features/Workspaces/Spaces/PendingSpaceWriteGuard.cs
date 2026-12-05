@@ -18,8 +18,10 @@ internal static class PendingSpaceWriteGuard
         var notes = new List<long>();
         var tasks = new List<long>();
         var original = action == "create_board" && Id(input, "personal_space_id") is null
-            && Id(input, "corporate_account_id") is null;
-        var spaceId = action == "create_board" ? Id(input, "personal_space_id") : null;
+            && Id(input, "corporate_account_id") is null
+            || action == "move_board" && Id(input, "target_space_id") is null;
+        var spaceId = action == "create_board" ? Id(input, "personal_space_id")
+            : action == "move_board" ? Id(input, "target_space_id") : null;
         Add(boards, input, "board_id");
         Add(lists, input, "list_id");
         Add(notes, input, "note_id");
@@ -38,6 +40,8 @@ internal static class PendingSpaceWriteGuard
         }
         if (action == "reorder_list") Add(lists, input, "target_list_id");
         if (action == "move_task") Add(lists, input, "target_list_id");
+        if (action == "move_list") { Add(lists, input, "list_id"); Add(boards, input, "target_board_id"); }
+        if (action == "move_note") Add(boards, input, "target_board_id");
         if (action == "reorder_task") Add(tasks, input, "target_task_id");
         if (action is "delete_board" or "delete_list")
         {

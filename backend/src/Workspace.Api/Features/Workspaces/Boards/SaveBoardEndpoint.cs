@@ -56,7 +56,8 @@ internal static class SaveBoardEndpoint
             || string.IsNullOrEmpty(input.Name) || input.Name.EnumerateRunes().Count() > 60
             || input.Name.Any(character => character < ' ' || character == '\u007f')
             || input.Description is null || input.Description.EnumerateRunes().Count() > 2000
-            || input.BoardType is not ("personal" or "community" or "corporate"))
+            || input.BoardType is not ("personal" or "community" or "corporate")
+            || !input.Update && input.BoardType == "community")
             return Error(422, "Проверьте название, описание и тип доски.");
 
         var organization = input.BoardType == "corporate" ? input.CorporateAccountId : null;

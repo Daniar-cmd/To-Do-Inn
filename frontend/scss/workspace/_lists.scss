@@ -482,7 +482,7 @@
 .type-choice-grid .type-choice > span[aria-hidden='true'] { display: grid; place-items: center; font-size: 23px; line-height: 1; }
 .type-choice-grid .type-choice input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 .type-choice-grid .type-choice:has(input:focus-visible) { outline: 2px solid #3478d4; outline-offset: 3px; }
-.board-form-dialog__types.type-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.board-form-dialog__types.type-choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .board-form-dialog__types > legend { grid-column: 1 / -1; }
 
 @keyframes flag-create-appear {

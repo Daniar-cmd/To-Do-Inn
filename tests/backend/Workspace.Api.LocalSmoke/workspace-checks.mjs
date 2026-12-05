@@ -29,6 +29,9 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     const { list: sharedList } = await post(201, 'create_list', { board_id: sharedBoard, name: 'Shared list from manager' });
     assert.ok((await call(endpoint + '?board_id=' + sharedBoard, 200, undefined, undefined, foreign))
         .lists.some(list => list.id === sharedList.id));
+    const { note: sharedNote } = await post(201, 'create_note', { board_id: sharedBoard, title: 'Shared note' });
+    await call(endpoint, 200, { action: 'delete_note', note_id: sharedNote.id }, foreignCsrf, foreign);
+    assert.equal(sql('SELECT count(*) FROM notes WHERE id = ' + sharedNote.id), '0');
     await remove(403, '?board_id=' + sharedBoard);
     await remove(200, '?list_id=' + sharedList.id);
     const trash = id => '?board_id=' + id + '&view=trash';
@@ -332,6 +335,24 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     await call(endpoint, 404, { action: 'create_board', name: 'Foreign space', personal_space_id: spaceId }, foreignCsrf, foreign);
     const { board: sibling } = await post(201, 'create_board', { name: 'Sibling board', personal_space_id: spaceId });
     assert.equal(sibling.personal_space_id, spaceId);
+    const { board: movingBoard } = await post(201, 'create_board', { name: 'Board to move' });
+    const { flag: movingFlag } = await post(201, 'create_flag', { board_id: movingBoard.id, name: 'Move with board' });
+    const { list: movingList } = await post(201, 'create_list', { board_id: movingBoard.id, name: 'Keep list', flag_id: movingFlag.id });
+    const { task: movingTask } = await post(201, 'create_task', { list_id: movingList.id, title: 'Keep task', flag_id: movingFlag.id });
+    const { note: movingNote } = await post(201, 'create_note', { board_id: movingBoard.id, title: 'Keep note', flag_id: movingFlag.id });
+    await post(422, 'move_board', { board_id: movingBoard.id, target_space_id: movingBoard.personal_space_id });
+    await post(404, 'move_board', { board_id: sharedBoard, target_space_id: spaceId });
+    await call(endpoint, 404, { action: 'move_board', board_id: movingBoard.id, target_space_id: spaceId }, foreignCsrf, foreign);
+    await post(200, 'move_board', { board_id: movingBoard.id, target_space_id: spaceId });
+    const movedBoardView = await query(200, '?board_id=' + movingBoard.id);
+    assert.equal(movedBoardView.board.personal_space_id, spaceId);
+    assert.equal(movedBoardView.lists.find(item => item.id === movingList.id).flag.name, movingFlag.name);
+    assert.equal(movedBoardView.tasks.find(item => item.id === movingTask.id).flag.name, movingFlag.name);
+    assert.equal(movedBoardView.notes.find(item => item.id === movingNote.id).flag.name, movingFlag.name);
+    assert.ok(!(await query(200, '?board_id=' + initialBoard)).flags.some(item => item.id === movedBoardView.lists.find(list => list.id === movingList.id).flag.id));
+    await post(200, 'move_board', { board_id: movingBoard.id, target_space_id: null });
+    assert.equal((await query(200, '?board_id=' + movingBoard.id)).board.personal_space_id, null);
+    await remove(200, '?board_id=' + movingBoard.id);
     const { flag: isolatedFlag } = await post(201, 'create_flag', { board_id: sibling.id, name: 'Isolated flag' });
     assert.ok((await query(200, '?board_id=' + spaceBoardId)).flags.some(item => item.id === isolatedFlag.id));
     assert.ok(!(await query(200, '?board_id=' + initialBoard)).flags.some(item => item.id === isolatedFlag.id));
@@ -356,6 +377,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
         ['Renamed space', 'plane', null, '#145980', 'Edited']);
     const { space_id: originalId } = await post(200, 'update_space', { name: 'Renamed original space', icon: 'book', accent: 'monochrome' });
     assert.equal((await query(200, '?board_id=' + initialBoard)).personal_spaces.find(item => item.id === originalId).is_original, true);
+    await post(409, 'move_board', { board_id: sibling.id, target_space_id: originalId });
     await post(422, 'archive_space', { space_id: spaceId, reason: 'x'.repeat(241) });
     await call(endpoint, 403, { action: 'archive_space', space_id: spaceId }, undefined, options);
     const archiveResponse = await post(200, 'archive_space', { space_id: spaceId, reason: 'Project complete' });
@@ -437,6 +459,21 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.equal(sql('SELECT count(*) FROM boards WHERE id = ' + sibling.id), '0');
     assert.equal(sql('SELECT count(*) FROM task_lists WHERE id = ' + namedList.id), '0');
     expireLimits();
+    const { board: moveBoard } = await post(201, 'create_board', { name: 'Move destination', board_type: 'personal' });
+    const { list: moveList } = await post(201, 'create_list', { board_id: initialBoard, name: 'Move source' });
+    const { task: moveTask } = await post(201, 'create_task', { list_id: moveList.id, title: 'Preserved move task' });
+    await post(200, 'move_list', { list_id: moveList.id, target_board_id: moveBoard.id });
+    const movedWorkspace = await query(200, '?board_id=' + moveBoard.id);
+    assert.ok(movedWorkspace.lists.some(list => list.id === moveList.id));
+    assert.ok(movedWorkspace.tasks.some(task => task.id === moveTask.id && task.list_id === moveList.id));
+    assert.ok(!(await query(200, '?board_id=' + initialBoard)).lists.some(list => list.id === moveList.id));
+    const { note: moveNote } = await post(201, 'create_note', { board_id: initialBoard, title: 'Preserved move note', body: 'Keep this text' });
+    await post(404, 'move_note', { note_id: moveNote.id, target_board_id: sharedBoard });
+    await post(200, 'move_note', { note_id: moveNote.id, target_board_id: moveBoard.id });
+    assert.ok((await query(200, '?board_id=' + moveBoard.id)).notes.some(note => note.id === moveNote.id && note.body === 'Keep this text'));
+    assert.ok(!(await query(200, '?board_id=' + initialBoard)).notes.some(note => note.id === moveNote.id));
+    await post(200, 'delete_note', { note_id: moveNote.id });
+    assert.equal(sql('SELECT count(*) FROM notes WHERE id = ' + moveNote.id), '0');
     console.log('Space settings, password confirmation, delayed/immediate deletion, undo, isolation and purge verified.');
 
     console.log('Workspace access, boards, lists, task ordering, search, notes, image upload, list trash, personal space archives and access isolation verified.');

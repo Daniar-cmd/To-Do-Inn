@@ -8,12 +8,16 @@ import { ListDeleteDialog } from './ListDeleteDialog.tsx';
 import { ListTask } from './ListTask.tsx';
 import { TaskBadges } from './TaskBadges.tsx';
 import { ListCardCompleted, ListCardCreated, ListCardIntro } from './ListCardContent.tsx';
-import type { Flag, List, Task } from './types.ts';
+import { CardActionMenu } from './CardActionMenu.tsx';
+import { CardSettingsDialog } from './CardSettingsDialog.tsx';
+import { CardSettingsActions } from './CardSettingsActions.tsx';
+import type { Board, Flag, List, Task } from './types.ts';
 
-export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, onFlagCreated, onTogglePin, onTaskCompletion, dragHandle, isFullscreen = false, archived = false }: {
-  list: List; tasks: Task[]; flags: Flag[]; csrfToken: string;
+export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange, onDeleted, onFlagCreated, onTogglePin, onMove, onTaskCompletion, dragHandle, isFullscreen = false, archived = false }: {
+  list: List; tasks: Task[]; flags: Flag[]; boards?: Board[]; csrfToken: string;
   onChange: () => Promise<unknown> | void; onDeleted: (list: List, unavailable?: boolean) => void;
   onFlagCreated: (flag: Flag) => void; onTogglePin: (list: List, pinned: boolean) => Promise<unknown> | void;
+  onMove?: (list: List, boardId: number) => Promise<unknown> | void;
   onTaskCompletion?: (taskId: number, completed: boolean) => void;
   dragHandle?: { disabled: boolean; locked: boolean; onPointerDown: React.PointerEventHandler<HTMLElement>; onOpen: React.MouseEventHandler<HTMLElement> };
   isFullscreen?: boolean;
@@ -41,11 +45,11 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
   const [taskDeleteTarget, setTaskDeleteTarget] = useState<Task | null>(null);
   const [deletingTask, setDeletingTask] = useState(false);
   const [taskDeleteError, setTaskDeleteError] = useState('');
-  const [pinning, setPinning] = useState(false);
   const [animatingTasks, setAnimatingTasks] = useState(() => new Set<number>());
   const [name, setName] = useState(list.name);
   const [description, setDescription] = useState(list.description || '');
   const [cardTheme, setCardTheme] = useState(list.theme);
+  const [important, setImportant] = useState(list.is_important);
   const [flagId, setFlagId] = useState<number | string>(list.flag?.id || '');
   const [newFlagName, setNewFlagName] = useState('');
   const [creatingFlag, setCreatingFlag] = useState(false);
@@ -167,9 +171,10 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
     setName(list.name);
     setDescription(list.description || '');
     setCardTheme(list.theme);
+    setImportant(list.is_important);
     setFlagId(list.flag?.id || '');
     setNewFlagName('');
-  }, [editing, list.name, list.description, list.theme, list.flag?.id]);
+  }, [editing, list.name, list.description, list.theme, list.is_important, list.flag?.id]);
 
   useEffect(() => {
     if (!editing || !descriptionRef.current) return;
@@ -237,7 +242,7 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
     setSavingDetails(true);
     setError('');
     try {
-      const saved = await updateWorkspace({ action: 'update_list', list_id: list.id, name, description, theme: cardTheme, flag_id: flagId || null, new_flag_name: newFlagName.trim(), is_important: list.is_important }, csrfToken);
+      const saved = await updateWorkspace({ action: 'update_list', list_id: list.id, name, description, theme: cardTheme, flag_id: flagId || null, new_flag_name: newFlagName.trim(), is_important: important }, csrfToken);
       setFlagId(saved.flag?.id || '');
       setNewFlagName('');
       setEditing(false);
@@ -307,18 +312,6 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
     }
   }
 
-  async function handleTogglePin() {
-    setPinning(true);
-    setError('');
-    try {
-      await onTogglePin(list, !list.is_pinned);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setPinning(false);
-    }
-  }
-
   return <>
   <article ref={articleRef} className={`task-list-card${editing ? ' is-editing' : ''}${list.is_pinned ? ' is-pinned' : ''}`} data-theme={editing ? cardTheme : list.theme}>
     <header className="task-list-card__header">
@@ -328,25 +321,12 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
       {dragHandle?.onOpen && <button className="task-list-card__open-button" type="button" aria-label={`Открыть список «${list.name}»`} title="Открыть список" onClick={dragHandle.onOpen}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><path d="M8 8h8v8H8z"/></svg>
       </button>}
-      <button className={`task-list-card__pin-button${list.is_pinned ? ' is-pinned' : ''}`} type="button" aria-label={list.is_pinned ? 'Открепить список' : 'Закрепить список'} aria-pressed={list.is_pinned} title={list.is_pinned ? 'Открепить список' : 'Закрепить список'} disabled={pinning || dragHandle?.locked} onClick={handleTogglePin}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3h8l-1 5 3 3v2H6v-2l3-3-1-5Z"/><path d="M12 13v8"/></svg>
-      </button>
-      <button className="task-list-card__edit-button" type="button" aria-label="Изменить список" title="Изменить список" disabled={savingDetails} onClick={() => setEditing((value) => !value)}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
-      </button>
+      <CardActionMenu kind="со списком" pinned={list.is_pinned} boards={boards} boardId={list.board_id} articleRef={articleRef}
+        locked={dragHandle?.locked} disabled={savingDetails} onSettings={() => setEditing(true)}
+        onPin={pinned => onTogglePin(list, pinned)} onMove={onMove ? boardId => onMove(list, boardId) : undefined}
+        onDelete={() => setConfirmingDelete(true)} onError={setError} />
       </div>
     </header>
-    {editing ? <form onSubmit={saveDetails} className="task-list-card__edit">
-      <label className="task-list-card__field"><span>Название</span><input className="task-list-card__title-input" aria-label="Название списка" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <label className="task-list-card__field"><span>Описание</span><textarea ref={descriptionRef} aria-label="Описание списка" maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
-      <div className="task-list-card__edit-toolbar">
-        <div className="list-theme-picker" role="group" aria-label="Цвет темы списка">{listThemes.map(([value, label]) => <button className={`list-theme-swatch${cardTheme === value ? ' is-selected' : ''}`} type="button" data-list-theme={value} aria-label={label} aria-pressed={cardTheme === value} key={value} onClick={() => setCardTheme(value)} />)}</div>
-      </div>
-      <div className="task-list-card__field"><span>Флаг</span><details className="flag-picker task-list-card__flag-picker"><summary className="list-option-button" aria-label="Изменить флаг списка"><FlagIcon color={newFlagName.trim() ? 'blue' : flags.find((item) => String(item.id) === String(flagId))?.color} /><span>{newFlagName ? 'Новый флаг' : flags.find((item) => String(item.id) === String(flagId))?.name || 'Без флага'}</span><svg className="task-list-card__flag-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m7 10 5 5 5-5" /></svg></summary><div className="flag-picker__panel"><p className="flag-picker__title">Выберите флаг</p><button className={`flag-picker__choice${!flagId && !newFlagName ? ' is-selected' : ''}`} type="button" onClick={(event) => { setFlagId(''); setNewFlagName(''); event.currentTarget.closest('details')!.open = false; }}><span className="flag-picker__empty-icon" aria-hidden="true" />Без флага</button>{flags.map((flag) => <button className={`flag-picker__choice${String(flagId) === String(flag.id) && !newFlagName ? ' is-selected' : ''}`} type="button" key={flag.id} onClick={(event) => { setFlagId(flag.id); setNewFlagName(''); event.currentTarget.closest('details')!.open = false; }}><FlagIcon color={flag.color} /><span>{flag.name}</span></button>)}<label className="flag-picker__custom-label" htmlFor={`edit-flag-name-${list.id}`}>Или создайте новый</label><div className="flag-picker__create-row"><input className="flag-picker__custom-input" id={`edit-flag-name-${list.id}`} type="text" maxLength={40} placeholder="Название флага" value={newFlagName} onChange={(event) => { setNewFlagName(event.target.value); setFlagId(''); }} />{newFlagName.trim() && <button className="flag-picker__create-button" type="button" aria-label="Создать флаг" title="Создать флаг" disabled={creatingFlag} onClick={createFlag}><PlusIcon /></button>}</div></div></details></div>
-      {error && <p className="task-list-card__error" role="alert">{error}</p>}
-      <button type="button" className="task-list-card__delete-list" disabled={savingDetails} onClick={() => setConfirmingDelete(true)}>Удалить список</button>
-      <div className="task-list-card__edit-actions"><button type="button" className="task-list-card__cancel" disabled={savingDetails} onClick={() => setEditing(false)}>Отмена</button><button type="submit" disabled={savingDetails}>{savingDetails ? 'Сохраняем…' : 'Сохранить'}</button></div>
-    </form> : <>
        <ListCardIntro list={list} />
           {!archived && <div className={`task-list-card__composer-anchor${taskEntryOpen && isFullscreen ? ' is-expanded' : ''}`}>
             <form className="task-list-card__add" onSubmit={addTask}><input ref={taskTriggerRef} aria-label="Добавить новую задачу" placeholder="Добавить новую задачу" maxLength={240} value={taskName} disabled={addingTask} onClick={() => setTaskEntryOpen(true)} onChange={(event) => { setTaskName(event.target.value); if (event.target.value) setTaskEntryOpen(true); }} /><button type="submit" aria-label="Добавить задачу" disabled={addingTask}>Добавить</button></form>
@@ -358,8 +338,24 @@ export function ListCard({ list, tasks, flags, csrfToken, onChange, onDeleted, o
          {completed.map((task) => <ListTask key={task.id} task={task} csrfToken={csrfToken} onToggle={toggleTask} onChange={onChange} onReorder={reorderTask} onDelete={() => { setTaskDeleteTarget(task); setTaskDeleteError(''); }} animating={false} nativeDrag={!dragHandle || isFullscreen} isFullscreen={isFullscreen} />)}
        </ListCardCompleted>}
       {error && <p role="alert" className="task-list-card__error">{error}</p>}
-    </>}
   </article>
+  {editing && <CardSettingsDialog title="Настройки списка" busy={savingDetails} onClose={() => setEditing(false)}>
+    <form onSubmit={saveDetails} className="task-list-card__edit">
+      <label className="task-list-card__field"><span>Название</span><input className="task-list-card__title-input" aria-label="Название списка" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
+      <label className="task-list-card__field"><span>Описание</span><textarea ref={descriptionRef} aria-label="Описание списка" maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+      <div className="task-list-card__edit-toolbar">
+        <button className={`list-option-button${important ? ' is-selected' : ''}`} type="button" aria-pressed={important} aria-label="Важный список" onClick={() => setImportant(value => !value)}><StarIcon /></button>
+        <div className="list-theme-picker" role="group" aria-label="Цвет темы списка">{listThemes.map(([value, label]) => <button className={`list-theme-swatch${cardTheme === value ? ' is-selected' : ''}`} type="button" data-list-theme={value} aria-label={label} aria-pressed={cardTheme === value} key={value} onClick={() => setCardTheme(value)} />)}</div>
+        <CardSettingsActions boards={boards} boardId={list.board_id} disabled={savingDetails}
+          onDelete={() => { setEditing(false); setConfirmingDelete(true); }}
+          onMove={onMove ? async boardId => { await onMove(list, boardId); setEditing(false); } : undefined}
+          onError={setError} />
+      </div>
+      <div className="task-list-card__field"><span>Флаг</span><details className="flag-picker task-list-card__flag-picker"><summary className="list-option-button" aria-label="Изменить флаг списка"><FlagIcon color={newFlagName.trim() ? 'blue' : flags.find((item) => String(item.id) === String(flagId))?.color} /><span>{newFlagName ? 'Новый флаг' : flags.find((item) => String(item.id) === String(flagId))?.name || 'Без флага'}</span><svg className="task-list-card__flag-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m7 10 5 5 5-5" /></svg></summary><div className="flag-picker__panel"><p className="flag-picker__title">Выберите флаг</p><button className={`flag-picker__choice${!flagId && !newFlagName ? ' is-selected' : ''}`} type="button" onClick={(event) => { setFlagId(''); setNewFlagName(''); event.currentTarget.closest('details')!.open = false; }}><span className="flag-picker__empty-icon" aria-hidden="true" />Без флага</button>{flags.map((flag) => <button className={`flag-picker__choice${String(flagId) === String(flag.id) && !newFlagName ? ' is-selected' : ''}`} type="button" key={flag.id} onClick={(event) => { setFlagId(flag.id); setNewFlagName(''); event.currentTarget.closest('details')!.open = false; }}><FlagIcon color={flag.color} /><span>{flag.name}</span></button>)}<label className="flag-picker__custom-label" htmlFor={`edit-flag-name-${list.id}`}>Или создайте новый</label><div className="flag-picker__create-row"><input className="flag-picker__custom-input" id={`edit-flag-name-${list.id}`} type="text" maxLength={40} placeholder="Название флага" value={newFlagName} onChange={(event) => { setNewFlagName(event.target.value); setFlagId(''); }} />{newFlagName.trim() && <button className="flag-picker__create-button" type="button" aria-label="Создать флаг" title="Создать флаг" disabled={creatingFlag} onClick={createFlag}><PlusIcon /></button>}</div></div></details></div>
+      {error && <p className="task-list-card__error" role="alert">{error}</p>}
+      <div className="task-list-card__edit-actions"><button type="button" className="task-list-card__cancel" disabled={savingDetails} onClick={() => setEditing(false)}>Отмена</button><button type="submit" disabled={savingDetails}>{savingDetails ? 'Сохраняем…' : 'Сохрани'}</button></div>
+    </form>
+  </CardSettingsDialog>}
   {!archived && taskEntryOpen && createPortal(<div className={isFullscreen ? 'task-create-overlay is-inline' : 'workspace-shell task-create-overlay'} data-theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme || 'light'} onMouseDown={(event) => {
     if (event.target === event.currentTarget) closeTaskComposer();
   }}>

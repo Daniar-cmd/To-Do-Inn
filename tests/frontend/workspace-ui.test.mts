@@ -37,6 +37,9 @@ test('workspace components render safely and guard editing/deletion event handle
     const { ListCard } = await server.ssrLoadModule('/src/workspace/ListCard.tsx');
     const { ListTask } = await server.ssrLoadModule('/src/workspace/ListTask.tsx');
     const { WorkspaceNoteCard } = await server.ssrLoadModule('/src/workspace/WorkspaceNoteCard.tsx');
+    const { CardActionMenu } = await server.ssrLoadModule('/src/workspace/CardActionMenu.tsx');
+    const { CardSettingsActions } = await server.ssrLoadModule('/src/workspace/CardSettingsActions.tsx');
+    const { MoveDestinationPicker } = await server.ssrLoadModule('/src/workspace/MoveDestinationPicker.tsx');
     const { ListDatePicker } = await server.ssrLoadModule('/src/workspace/ListDatePicker.tsx');
     const { FlagIcon } = await server.ssrLoadModule('/src/ui/icons.tsx');
     await t.test('all flags use the task SVG and default to the surrounding text color', () => {
@@ -187,6 +190,61 @@ test('workspace components render safely and guard editing/deletion event handle
       assert.doesNotMatch(html, /list-focus-overlay|task-list-card__open-button/);
       const compact = renderToStaticMarkup(React.createElement(WorkspaceNoteCard, { note, onDrag: { onOpen() {} } }));
       assert.match(compact, /task-list-card__open-button/);
+      assert.match(compact, /aria-label="Действия с заметкой"/);
+      assert.doesNotMatch(compact, /task-list-card__pin-button/);
+    });
+    await t.test('card pin stays in its menu and board choices open beside it', () => {
+      let stage = 0;
+      let requestedPin: boolean | null = null;
+      function Probe() {
+        const nodes = elements(CardActionMenu({ kind: 'со списком', pinned: false, boardId: 1,
+          boards: [{ id: 1, name: 'Текущая', corporate_account_id: null }, { id: 2, name: 'Другая', corporate_account_id: null }],
+          articleRef: { current: null }, onSettings() {}, onPin(next: boolean) { requestedPin = next; },
+          onMove() {}, onDelete() {}, onError() {}, }));
+        if (stage === 0) {
+          stage++;
+          nodes.find(node => node.props['aria-label'] === 'Действия со списком').props.onClick();
+        } else if (stage === 1) {
+          stage++;
+          nodes.find(node => node.props.children?.[1] === 'Закрепить').props.onClick();
+        } else if (stage === 2) {
+          stage++;
+          assert.ok(nodes.some(node => node.props['aria-label'] === 'Действия со списком'));
+          assert.ok(nodes.some(node => node.props.className?.includes('task-list-card__pin-icon is-pinned')));
+          nodes.find(node => node.props['aria-expanded'] === false && node.props.children?.[1] === 'Переместить').props.onClick();
+        } else if (stage === 3) {
+          stage++;
+          assert.ok(nodes.some(node => node.props.className?.includes('task-list-card__move-panel')));
+          assert.ok(nodes.some(node => node.props.children === 'Другая'));
+        }
+        return null;
+      }
+      renderToStaticMarkup(React.createElement(Probe));
+      assert.equal(stage, 4);
+      assert.equal(requestedPin, true);
+    });
+    await t.test('card settings show square actions and only offer moves within the same space', () => {
+      const common = { boardId: 1, disabled: false, boards: [
+        { id: 1, name: 'Текущая', corporate_account_id: null },
+        { id: 2, name: 'Другая', corporate_account_id: null },
+        { id: 3, name: 'Командная', corporate_account_id: 7 },
+      ], onDelete() {}, onMove() {}, onAttach() {}, onError() {} };
+      let stage = 0;
+      function Probe() {
+        const nodes = elements(CardSettingsActions(common));
+        if (stage++ === 0) {
+          assert.ok(nodes.some(node => node.props['aria-label'] === 'Удалить'));
+          assert.equal(nodes.find(node => node.props['aria-label'] === 'Архивировать — пока недоступно').props.disabled, true);
+          assert.ok(nodes.some(node => node.props['aria-label'] === 'Прикрепить изображение'));
+          nodes.find(node => node.props['aria-label'] === 'Переместить').props.onClick();
+        } else {
+          const picker = nodes.find(node => node.type === MoveDestinationPicker);
+          assert.deepEqual(picker.props.destinations.map((destination: { name: string }) => destination.name), ['Другая']);
+        }
+        return null;
+      }
+      renderToStaticMarkup(React.createElement(Probe));
+      assert.equal(stage, 2);
     });
     await t.test('mobile board card opens the desktop task popup on click and keeps typed text', () => {
       const previousDocument = testGlobals.document;
@@ -756,10 +814,7 @@ test('workspace components render safely and guard editing/deletion event handle
         const nodes = elements(tree);
         if (stage === 0) {
           stage++;
-          nodes.find((node) => node.props.className === 'task-list-card__edit-button').props.onClick();
-        } else if (stage === 1) {
-          stage++;
-          nodes.find((node) => node.props.className === 'task-list-card__delete-list').props.onClick();
+          nodes.find((node) => node.props.kind === 'со списком').props.onDelete();
         } else {
           confirm = nodes.find((node) => node.props.confirmLabel === 'Удалить').props.onConfirm;
         }

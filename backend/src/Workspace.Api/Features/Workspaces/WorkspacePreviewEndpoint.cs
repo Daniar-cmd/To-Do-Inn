@@ -116,7 +116,10 @@ internal static class WorkspacePreviewEndpoint
                 "move_task" or "reorder_task" => await MoveReorderTaskEndpoint.ChangeOrder(context, configuration, loggerFactory, action, input),
                 "delete_task" or "stop_task_repeat" => await TaskLifecycleEndpoint.Change(context, configuration, loggerFactory, action, input),
                 "create_board" or "update_board" => await SaveBoardEndpoint.SaveFromRequest(context, configuration, loggerFactory, input, action == "update_board"),
+                "move_board" => await MoveBoardEndpoint.Move(context, configuration, loggerFactory, input),
                 "create_list" or "update_list" => await SaveListEndpoint.SaveFromRequest(context, configuration, loggerFactory, input, action == "update_list"),
+                "move_list" => await MoveListEndpoint.Move(context, configuration, input),
+                "move_note" or "delete_note" => await NoteActionsEndpoint.Change(context, configuration, input, action == "move_note"),
                 "create_note" or "update_note" => await SaveNoteEndpoint.SaveFromRequest(context, configuration, loggerFactory, input, action == "update_note"),
                 "set_note_pinned" or "set_list_pinned" or "reorder_workspace_item" or "reorder_list"
                     => await CardLayoutEndpoint.ChangeFromRequest(context, configuration, loggerFactory, input, action),

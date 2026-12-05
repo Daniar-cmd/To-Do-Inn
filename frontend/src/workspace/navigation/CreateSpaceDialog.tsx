@@ -119,7 +119,7 @@ export function CreateSpaceDialog({ space, onCreate, onClose, onDelete, onArchiv
 
   return <WidgetDialog className={`workspace-space-dialog${monochrome ? ' is-monochrome' : ''}`}
     style={style} title={space ? 'Настройки пространства' : 'Новое пространство'} canSave={!draft.name.trim() || canSave}
-    saveLabel={space ? 'Сохранить изменения' : 'Создать пространство'} busy={saving} onSave={() => void save()} onClose={onClose}
+    saveLabel={space ? 'Сохрани' : 'Создать пространство'} busy={saving} onSave={() => void save()} onClose={onClose}
     leadingAction={onDelete && <span className="workspace-space-dialog__lifecycle-actions">
       <button className="workspace-space-dialog__lifecycle workspace-space-dialog__lifecycle--delete" type="button"
         title="Удалить пространство" aria-label="Удалить пространство" disabled={saving || !canDelete} onClick={onDelete}><SidebarIcon name="trash" /></button>

@@ -17,7 +17,6 @@ type Props = {
   spaceBoards: Board[];
   visibility: SidebarVisibility;
   onBoardOrder: (order: string[]) => void;
-  onFlagOrder: (order: string[]) => void;
   organizations: { id: number; name: string }[];
   flags: Flag[];
   filter: string;
@@ -28,6 +27,8 @@ type Props = {
   onBoard: (id: number) => void;
   onSpace: (boardId: number) => void;
   onCreateBoard: () => void;
+  onBoardSettings: (board: Board) => void;
+  canManageBoard: (board: Board) => boolean;
   onCreateSpace: () => void;
   onSpaceSettings: (space: PersonalSpace) => void;
   onRestoreSpace: (space: PersonalSpace) => void;
@@ -37,8 +38,8 @@ type Props = {
 };
 
 export function WorkspaceSidebar({
-  board, boards, personalSpaces, spaceBoards, visibility, onBoardOrder, onFlagOrder, organizations, flags, filter, unreadCount, storage,
-  onClose, onNavigate, onBoard, onSpace, onCreateBoard, onCreateSpace, onSpaceSettings, onRestoreSpace, onOpenArchive, onCreateFlag, onSettings,
+  board, boards, personalSpaces, spaceBoards, visibility, onBoardOrder, organizations, flags, filter, unreadCount, storage,
+  onClose, onNavigate, onBoard, onSpace, onCreateBoard, onBoardSettings, canManageBoard, onCreateSpace, onSpaceSettings, onRestoreSpace, onOpenArchive, onCreateFlag, onSettings,
 }: Props) {
   const menu = useRef<HTMLDetailsElement>(null);
   const menuTrigger = useRef<HTMLElement>(null);
@@ -103,11 +104,8 @@ export function WorkspaceSidebar({
   const showBoards = visibility.boards !== false;
   const showFlags = visibility.flags !== false;
   const boardDrag = useSidebarOrder(onBoardOrder, showBoards && !frozenSpace ? String(space) : null);
-  const flagDrag = useSidebarOrder(onFlagOrder, showFlags && !frozenSpace ? String(space) : null);
   const orderedBoards = boardDrag.preview ? sortSidebarItems(spaceBoards, boardDrag.preview) : spaceBoards;
-  const orderedFlags = flagDrag.preview ? sortSidebarItems(flags, flagDrag.preview) : flags;
   const boardIds = orderedBoards.map(item => String(item.id));
-  const flagIds = orderedFlags.map(item => String(item.id));
 
   const used = storage && storage.used_bytes / bytesInMiB;
   const quota = storage && storage.quota_bytes / bytesInMiB;
@@ -216,11 +214,14 @@ export function WorkspaceSidebar({
             </header>
             <div className="workspace-navigation__boards" {...boardDrag.groupProps}>
               {orderedBoards.map(item => (
-                <button key={item.id} type="button" className="workspace-navigation__row" {...boardDrag.rowProps(String(item.id), boardIds)}
+                <div key={item.id} className="workspace-navigation__board-entry" data-board-entry={item.id} data-active={filter === 'board' && item.id === board.id || undefined}>
+                <button type="button" className="workspace-navigation__row" {...boardDrag.rowProps(String(item.id), boardIds)}
                   aria-current={filter === 'board' && item.id === board.id ? 'page' : undefined} onClick={() => onBoard(item.id)}>
                   <span className="workspace-navigation__icon" aria-hidden="true"><BoardTypeIcon type={item.board_type} /></span>
                   <span className="workspace-navigation__row-label">{item.name}</span>
                 </button>
+                {!frozenSpace && canManageBoard(item) && <button type="button" className="workspace-navigation__board-settings" aria-label={`Настройки доски «${item.name}»`} aria-haspopup="dialog" onClick={() => onBoardSettings(item)}><SettingsIcon /></button>}
+                </div>
               ))}
             </div>
           </section>}
@@ -248,9 +249,9 @@ export function WorkspaceSidebar({
               </form>
               {editor.error && <p className="workspace-navigation__error" role="alert">{editor.error}</p>}
             </>}
-            <div className="workspace-navigation__boards" {...flagDrag.groupProps}>
-              {orderedFlags.map(flag => (
-                <button key={flag.id} type="button" className="workspace-navigation__row" {...flagDrag.rowProps(String(flag.id), flagIds)}
+            <div className="workspace-navigation__boards">
+              {flags.map(flag => (
+                <button key={flag.id} type="button" className="workspace-navigation__row"
                   aria-current={filter === 'flag:' + flag.id ? 'page' : undefined} onClick={() => onNavigate('flag:' + flag.id)}>
                   <span className="workspace-navigation__icon" aria-hidden="true"><FlagIcon color={flag.color} /></span>
                   <span className="workspace-navigation__row-label">{flag.name}</span>

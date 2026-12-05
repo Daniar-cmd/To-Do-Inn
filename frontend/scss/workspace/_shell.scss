@@ -502,6 +502,25 @@
 
 .board-bar__invite { min-height: 36px; flex: none; padding: 0 12px; border: 1px solid var(--workspace-border); border-radius: 9px; background: transparent; color: var(--workspace-text); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; &:hover { border-color: var(--workspace-accent); background: var(--workspace-hover); } }
 
+.board-form-dialog__lifecycle-actions { display: flex; gap: 7px; margin-right: auto; }
+.board-form-dialog__actions > .board-form-dialog__lifecycle-actions > button.workspace-card-settings__action {
+  display: grid;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  &:hover:not(:disabled) { background: transparent; }
+  &.is-danger { border-color: #b5434d; color: #b5434d; }
+  &.is-danger:hover:not(:disabled) { border-color: #d3525d; color: #d3525d; }
+}
+@media (max-width: 500px) {
+  .board-form-dialog__actions:has(> .board-form-dialog__lifecycle-actions) { flex-wrap: wrap; }
+  .board-form-dialog__lifecycle-actions { width: 100%; margin-bottom: 4px; }
+}
+
 .board-form-backdrop {
   position: fixed;
   z-index: 1100;
