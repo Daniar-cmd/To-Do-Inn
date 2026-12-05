@@ -52,6 +52,7 @@
   &__move-heading { display: block; padding: 4px 7px 8px; color: var(--workspace-muted); font-size: .7rem; font-weight: 650; }
   &__move-options { display: grid; max-height: 228px; gap: 2px; overflow-y: auto; }
   &__move-options button { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 8px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--workspace-text); text-align: left; font: inherit; font-size: .78rem; cursor: pointer; &:hover:not(:disabled), &:focus-visible { background: var(--workspace-hover); } &:disabled { opacity: .5; cursor: wait; } .workspace-navigation__icon { width: 15px; height: 15px; flex: none; } span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  &__pin-icon { transform: rotate(45deg); }
   &__pin-icon .task-list-card__pin-head { transition: fill 170ms ease, stroke 170ms ease; }
   &__pin-icon.is-pinned .task-list-card__pin-head { fill: currentColor; }
   &__pin-icon.is-popping { animation: card-pin-pop 270ms cubic-bezier(.22, 1, .36, 1); }
@@ -190,9 +191,9 @@
 }
 
 @keyframes card-pin-pop {
-  0% { transform: scale(.8) rotate(-12deg); }
-  55% { transform: scale(1.16) rotate(5deg); }
-  100% { transform: scale(1) rotate(0); }
+  0% { transform: scale(.8) rotate(33deg); }
+  55% { transform: scale(1.16) rotate(50deg); }
+  100% { transform: scale(1) rotate(45deg); }
 }
 
 @keyframes card-menu-in {
