@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { SidebarIcon } from './navigation/icons.tsx';
 import type { Board } from './types.ts';
 
-export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, locked = false, disabled = false, onSettings, onPin, onMove, onDelete, onError }: {
+export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, locked = false, disabled = false, onSettings, onPin, onMove, onDuplicate, onDelete, onError }: {
   kind: 'со списком' | 'с заметкой'; pinned: boolean; boards: Board[]; boardId: number;
   articleRef: RefObject<HTMLElement | null>; locked?: boolean; disabled?: boolean;
   onSettings: () => void; onPin: (pinned: boolean) => Promise<unknown> | void;
-  onMove?: (boardId: number) => Promise<unknown> | void; onDelete?: () => void; onError: (message: string) => void;
+  onMove?: (boardId: number) => Promise<unknown> | void;
+  onDuplicate?: () => Promise<unknown> | void; onDelete?: () => void; onError: (message: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -16,6 +17,7 @@ export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, lock
   const [pinDisplay, setPinDisplay] = useState(pinned);
   const [pinning, setPinning] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [pinPulse, setPinPulse] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const moveTargets = boards.find(board => board.id === boardId)?.corporate_account_id == null
@@ -32,7 +34,7 @@ export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, lock
       const bounds = rootRef.current?.getBoundingClientRect();
       if (!bounds) return;
       setPosition({ left: Math.max(4, Math.min(event.clientX, window.innerWidth - 186)) - bounds.left,
-        top: Math.max(4, Math.min(event.clientY, window.innerHeight - 225)) - bounds.top });
+        top: Math.max(4, Math.min(event.clientY, window.innerHeight - 260)) - bounds.top });
       setMoveOpen(false);
       setMoveUp(false);
       setShifted(false);
@@ -74,6 +76,14 @@ export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, lock
     finally { setMoving(false); }
   }
 
+  async function duplicate() {
+    if (!onDuplicate || duplicating) return;
+    setDuplicating(true);
+    try { await onDuplicate(); setOpen(false); }
+    catch (error) { onError((error as Error).message); }
+    finally { setDuplicating(false); }
+  }
+
   function toggleMove() {
     if (moveOpen) { setMoveOpen(false); return; }
     const bounds = rootRef.current?.getBoundingClientRect();
@@ -106,6 +116,7 @@ export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, lock
           <div className="task-list-card__move-options">{moveTargets.map(board => <button type="button" key={board.id} disabled={moving} onClick={() => void move(board)}><SidebarIcon name="boards" /><span>{board.name}</span></button>)}</div>
         </div>}
       </div>
+      <button type="button" disabled={!onDuplicate || duplicating || locked} onClick={() => void duplicate()}><SidebarIcon name="copy" />Дублировать</button>
       <button type="button" disabled><SidebarIcon name="share" />Поделиться</button>
       <button type="button" disabled><SidebarIcon name="archive" />Архивировать</button>
       <button className="is-danger" type="button" disabled={!onDelete} onClick={() => { setOpen(false); onDelete?.(); }}><SidebarIcon name="trash" />Удалить</button>

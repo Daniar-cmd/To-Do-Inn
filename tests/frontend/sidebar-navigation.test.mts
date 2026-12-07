@@ -3,6 +3,23 @@ import { test } from 'node:test';
 import {
   boardsPage, matchWorkspaceNavigation, moveSidebarItem, sidebarPages, sortSidebarItems,
 } from '../../frontend/src/workspace/navigation/sidebarSettings.ts';
+import { accentInk, defaultSpaceAccent, spaceAccentForTheme, spacePalette } from '../../frontend/src/workspace/navigation/personalSpaces.ts';
+
+test('space accents use a lighter logo blue and white text on saturated colors', () => {
+  assert.equal(defaultSpaceAccent, '#0a447d');
+  assert.equal(spacePalette[0].value, defaultSpaceAccent);
+  for (const color of spacePalette) {
+    assert.equal(spaceAccentForTheme(color.value, 'light'), color.value, color.label);
+    assert.equal(spaceAccentForTheme(color.value, 'dark'), color.dark, color.label);
+    assert.notEqual(color.dark, color.value, color.label);
+    assert.equal(accentInk(color.value), '#ffffff', color.label);
+    assert.equal(accentInk(color.dark), '#ffffff', color.label);
+  }
+  assert.equal(spaceAccentForTheme('#f4e6dc', 'dark'), '#f4e6dc');
+  assert.equal(spaceAccentForTheme('monochrome', 'dark'), 'monochrome');
+  assert.equal(accentInk('#3478d4'), '#ffffff');
+  assert.equal(accentInk('#f4e6dc'), '#000000');
+});
 
 test('navigation suggests hidden pages from partial Russian names and ignores case and ё', () => {
   const entries = [...sidebarPages, boardsPage, { id: 'flag:1', label: 'Учёба' }];

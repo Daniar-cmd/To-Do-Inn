@@ -29,6 +29,11 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     const { list: sharedList } = await post(201, 'create_list', { board_id: sharedBoard, name: 'Shared list from manager' });
     assert.ok((await call(endpoint + '?board_id=' + sharedBoard, 200, undefined, undefined, foreign))
         .lists.some(list => list.id === sharedList.id));
+    const { board_id: sharedCopyId } = await call(endpoint, 201,
+        { action: 'copy_board', board_id: sharedBoard }, foreignCsrf, foreign);
+    const sharedCopy = await query(200, '?board_id=' + sharedCopyId);
+    assert.equal(sharedCopy.board.corporate_account_id, initial.boards.find(item => item.id === sharedBoard).corporate_account_id);
+    assert.ok(sharedCopy.lists.some(list => list.name === sharedList.name && list.id !== sharedList.id));
     const { note: sharedNote } = await post(201, 'create_note', { board_id: sharedBoard, title: 'Shared note' });
     await call(endpoint, 200, { action: 'delete_note', note_id: sharedNote.id }, foreignCsrf, foreign);
     assert.equal(sql('SELECT count(*) FROM notes WHERE id = ' + sharedNote.id), '0');
@@ -243,6 +248,86 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
         assert.equal(download.headers.get('x-content-type-options'), 'nosniff');
         assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes);
     }
+    await post(422, 'copy_board', {});
+    await call(endpoint, 404, { action: 'copy_board', board_id: board.id }, foreignCsrf, foreign);
+    await post(200, 'set_note_pinned', { note_id: note.id, is_pinned: true });
+    await post(200, 'set_list_pinned', { list_id: source.id, is_pinned: true });
+    const { task: copyCompleted } = await post(201, 'create_task', {
+        list_id: target.id, title: 'Completed in copy', flag_id: flag.id,
+    });
+    await post(200, 'toggle_task', { task_id: copyCompleted.id, is_completed: true });
+    const { task: copyRecurring } = await post(201, 'create_task', {
+        list_id: source.id, title: 'Recurring in copy', due_date: nextMonth, repeat_interval: 'weekly', flag_id: flag.id,
+    });
+    const { board_id: firstCopy, name: firstCopyName } = await post(201, 'copy_board', { board_id: board.id });
+    assert.equal(firstCopyName, 'Updated workspace 1');
+    const originalForCopy = await query(200, '?board_id=' + board.id);
+    const copied = await query(200, '?board_id=' + firstCopy);
+    assert.equal(copied.board.name, firstCopyName);
+    assert.equal(copied.board.description, originalForCopy.board.description);
+    assert.equal(copied.board.board_type, originalForCopy.board.board_type);
+    assert.equal(copied.board.personal_space_id, originalForCopy.board.personal_space_id);
+    assert.equal(copied.lists.length, originalForCopy.lists.length);
+    assert.equal(copied.tasks.length, originalForCopy.tasks.length);
+    assert.equal(copied.notes.length, originalForCopy.notes.length);
+    const copiedSource = copied.lists.find(item => item.name === source.name);
+    assert.notEqual(copiedSource.id, source.id);
+    assert.equal(copiedSource.flag.id, source.flag.id);
+    assert.equal(copiedSource.theme, 'violet');
+    assert.equal(copiedSource.is_pinned, true);
+    const copiedCompleted = copied.tasks.find(item => item.title === copyCompleted.title);
+    assert.notEqual(copiedCompleted.id, copyCompleted.id);
+    assert.equal(copiedCompleted.is_completed, true);
+    assert.equal(copiedCompleted.flag.id, flag.id);
+    const copiedRecurring = copied.tasks.find(item => item.title === copyRecurring.title);
+    assert.equal(copiedRecurring.list_id, copiedSource.id);
+    assert.equal(copiedRecurring.repeat_interval, 'weekly');
+    assert.equal(sql(`SELECT repeat_series_id IS DISTINCT FROM (SELECT repeat_series_id FROM tasks WHERE id = ${copyRecurring.id}) FROM tasks WHERE id = ${copiedRecurring.id}`), 't');
+    const copiedNote = copied.notes.find(item => item.title === note.title);
+    assert.notEqual(copiedNote.id, note.id);
+    assert.equal(copiedNote.is_pinned, true);
+    assert.equal(copiedNote.image.url, '/api/notes/' + copiedNote.id + '/image');
+    assert.equal(sql(`SELECT image_data = (SELECT image_data FROM notes WHERE id = ${note.id}) FROM notes WHERE id = ${copiedNote.id}`), 't');
+    const { name: secondCopyName } = await post(201, 'copy_board', { board_id: board.id });
+    assert.equal(secondCopyName, 'Updated workspace 2');
+    const parallelCopies = await Promise.all([
+        post(201, 'copy_board', { board_id: board.id }),
+        post(201, 'copy_board', { board_id: board.id }),
+    ]);
+    assert.deepEqual(parallelCopies.map(item => item.name).sort(), ['Updated workspace 3', 'Updated workspace 4']);
+    assert.equal((await post(201, 'copy_board', { board_id: firstCopy })).name, 'Updated workspace 5');
+    await post(422, 'duplicate_list', {});
+    await post(422, 'duplicate_note', {});
+    await call(endpoint, 404, { action: 'duplicate_list', list_id: target.id }, foreignCsrf, foreign);
+    await call(endpoint, 404, { action: 'duplicate_note', note_id: note.id }, foreignCsrf, foreign);
+    const firstListCopy = await post(201, 'duplicate_list', { list_id: target.id });
+    assert.equal(firstListCopy.name, 'QA alternate (1)');
+    const secondListCopy = await post(201, 'duplicate_list', { list_id: target.id });
+    assert.equal(secondListCopy.name, 'QA alternate (2)');
+    assert.equal((await post(201, 'duplicate_list', { list_id: firstListCopy.item_id })).name, 'QA alternate (3)');
+    const sourceListCopy = await post(201, 'duplicate_list', { list_id: source.id });
+    const listCopyBoard = await query(200, '?board_id=' + board.id);
+    const duplicatedList = listCopyBoard.lists.find(item => item.id === firstListCopy.item_id);
+    assert.equal(duplicatedList.board_id, board.id);
+    assert.equal(duplicatedList.name, firstListCopy.name);
+    const duplicatedCompleted = listCopyBoard.tasks.find(item => item.list_id === firstListCopy.item_id && item.title === copyCompleted.title);
+    assert.equal(duplicatedCompleted.title, copyCompleted.title);
+    assert.equal(duplicatedCompleted.is_completed, true);
+    assert.equal(duplicatedCompleted.flag.id, flag.id);
+    assert.notEqual(duplicatedCompleted.id, copyCompleted.id);
+    const duplicatedRecurring = listCopyBoard.tasks.find(item => item.list_id === sourceListCopy.item_id && item.title === copyRecurring.title);
+    assert.equal(duplicatedRecurring.repeat_interval, copyRecurring.repeat_interval);
+    assert.equal(sql(`SELECT repeat_series_id IS DISTINCT FROM (SELECT repeat_series_id FROM tasks WHERE id = ${copyRecurring.id}) FROM tasks WHERE id = ${duplicatedRecurring.id}`), 't');
+    const firstNoteCopy = await post(201, 'duplicate_note', { note_id: note.id });
+    assert.equal(firstNoteCopy.name, 'Smoke note (1)');
+    assert.equal((await post(201, 'duplicate_note', { note_id: note.id })).name, 'Smoke note (2)');
+    const noteCopyBoard = await query(200, '?board_id=' + board.id);
+    const duplicatedNote = noteCopyBoard.notes.find(item => item.id === firstNoteCopy.item_id);
+    assert.equal(duplicatedNote.board_id, board.id);
+    assert.equal(duplicatedNote.body, note.body);
+    assert.equal(duplicatedNote.is_pinned, true);
+    assert.equal(duplicatedNote.image.url, '/api/notes/' + duplicatedNote.id + '/image');
+    assert.equal(sql(`SELECT image_data = (SELECT image_data FROM notes WHERE id = ${note.id}) FROM notes WHERE id = ${duplicatedNote.id}`), 't');
     const limit = 5 * 1024 * 1024;
     const maxImage = Buffer.concat([png, Buffer.alloc(limit - png.length)]);
     const beforeImage = (await query(200, '?board_id=' + board.id)).storage.used_bytes - png.length;
@@ -391,6 +476,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.equal((await query(200)).board.id, initial.board.id);
     await post(409, 'create_task', { list_id: archivedView.lists[0].id, title: 'Blocked in archive' });
     await post(409, 'create_flag', { board_id: sibling.id, name: 'Blocked flag' });
+    await post(409, 'copy_board', { board_id: sibling.id });
     await post(409, 'create_board', { personal_space_id: spaceId, name: 'Blocked board' });
     await post(409, 'update_list', { list_id: archivedView.lists[0].id, name: 'Blocked edit' });
     await post(404, 'update_space', { space_id: spaceId, name: 'Blocked settings' });
@@ -418,6 +504,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     const frozenList = pending.lists[0];
     await post(409, 'create_task', { list_id: frozenList.id, title: 'Blocked in pending space' });
     await post(409, 'create_flag', { board_id: sibling.id, name: 'Blocked flag' });
+    await post(409, 'copy_board', { board_id: sibling.id });
     await post(409, 'create_board', { personal_space_id: spaceId, name: 'Blocked board' });
     await post(409, 'update_list', { list_id: frozenList.id, name: 'Blocked edit' });
     await post(404, 'update_space', { space_id: spaceId, name: 'Cannot edit pending' });

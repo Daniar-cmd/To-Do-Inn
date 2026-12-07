@@ -21,7 +21,7 @@ internal static partial class SaveSpaceEndpoint
         var name = WorkspacePreviewEndpoint.Text(input, "name")?.Trim();
         var description = WorkspacePreviewEndpoint.Text(input, "description", "")?.Trim();
         var icon = WorkspacePreviewEndpoint.Text(input, "icon", "user");
-        var accent = WorkspacePreviewEndpoint.Text(input, "accent", "#465de3")?.ToLowerInvariant();
+        var accent = WorkspacePreviewEndpoint.Text(input, "accent", "#0a447d")?.ToLowerInvariant();
         if (string.IsNullOrEmpty(name) || name.EnumerateRunes().Count() > 60 || name.Any(WorkspacePreviewEndpoint.IsControl)
             || description is null || description.EnumerateRunes().Count() > 240 || description.Any(character => character is not ('\n' or '\r') && WorkspacePreviewEndpoint.IsControl(character)))
             return Error(422, "Введите название до 60 символов и краткое описание до 240 символов.");

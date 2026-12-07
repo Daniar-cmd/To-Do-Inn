@@ -193,8 +193,8 @@ export function DesignSystem() {
             <button type="button" className="list-option-button" onClick={() => setSpaceDeletionPreviewOpen(true)}>Удаление пространства</button>
             <button type="button" className="list-option-button" onClick={() => setSpaceArchiveListPreviewOpen(true)}>Список архива</button>
           </div>
-          {spacePreviewOpen && <CreateSpaceDialog onCreate={async () => setSpacePreviewOpen(false)} onClose={() => setSpacePreviewOpen(false)} />}
-          {spaceSettingsPreviewOpen && <CreateSpaceDialog space={{ ...originalSpace, id: 1 }}
+          {spacePreviewOpen && <CreateSpaceDialog theme={theme} onCreate={async () => setSpacePreviewOpen(false)} onClose={() => setSpacePreviewOpen(false)} />}
+          {spaceSettingsPreviewOpen && <CreateSpaceDialog theme={theme} space={{ ...originalSpace, id: 1 }}
             onCreate={async () => setSpaceSettingsPreviewOpen(false)} onClose={() => setSpaceSettingsPreviewOpen(false)}
             onDelete={() => { setSpaceSettingsPreviewOpen(false); setSpaceDeletionPreviewOpen(true); }}
             onArchive={() => { setSpaceSettingsPreviewOpen(false); setSpaceArchivePreviewOpen(true); }} canDelete />}

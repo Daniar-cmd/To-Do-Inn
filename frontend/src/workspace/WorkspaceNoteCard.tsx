@@ -14,11 +14,12 @@ function formatCreatedAt(value: string) {
   return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
 }
 
-export function WorkspaceNoteCard({ note, flags = [], boards = [], onSave, onTogglePin, onMove, onDelete, onDrag, isFullscreen = false }: {
+export function WorkspaceNoteCard({ note, flags = [], boards = [], onSave, onTogglePin, onMove, onDuplicate, onDelete, onDrag, isFullscreen = false }: {
   note: Note; flags?: Flag[]; boards?: Board[];
   onSave?: (note: Note, fields: { title: string; body: string; annotation: string; is_important: boolean; theme: string; flag_id: number | string | null }, imageChange: { file?: File; remove?: boolean; offset?: number }) => Promise<unknown> | void;
   onTogglePin?: (note: Note, pinned: boolean) => Promise<unknown> | void;
   onMove?: (note: Note, boardId: number) => Promise<unknown> | void;
+  onDuplicate?: (note: Note) => Promise<unknown> | void;
   onDelete?: (note: Note) => Promise<unknown> | void;
   onDrag?: { disabled: boolean; locked: boolean; onPointerDown: React.PointerEventHandler<HTMLElement>; onOpen: React.MouseEventHandler<HTMLElement> };
   isFullscreen?: boolean;
@@ -87,6 +88,7 @@ export function WorkspaceNoteCard({ note, flags = [], boards = [], onSave, onTog
         <CardActionMenu kind="с заметкой" pinned={note.is_pinned} boards={boards} boardId={note.board_id} articleRef={articleRef}
           locked={onDrag?.locked} disabled={saving} onSettings={() => setEditing(true)}
           onPin={pinned => onTogglePin?.(note, pinned)} onMove={onMove ? boardId => onMove(note, boardId) : undefined}
+          onDuplicate={onDuplicate ? () => onDuplicate(note) : undefined}
           onDelete={onDelete ? () => setConfirmingDelete(true) : undefined} onError={setError} />
       </div>
     </header>
@@ -121,7 +123,7 @@ export function WorkspaceNoteCard({ note, flags = [], boards = [], onSave, onTog
       </div>
       <label className="task-list-card__field"><span>Флаг</span><select value={flagId} onChange={(event) => setFlagId(event.target.value)}><option value="">Без флага</option>{flags.map((flag: Flag) => <option key={flag.id} value={flag.id}>{flag.name}</option>)}</select></label>
       {error && <p className="task-list-card__error" role="alert">{error}</p>}
-      <div className="task-list-card__edit-actions"><button type="button" className="task-list-card__cancel" disabled={saving} onClick={() => setEditing(false)}>Отмена</button><button type="submit" disabled={saving}>{saving ? 'Сохраняем…' : 'Сохрани'}</button></div>
+      <div className="task-list-card__edit-actions"><button type="button" className="task-list-card__cancel" disabled={saving} onClick={() => setEditing(false)}>Отмена</button><button type="submit" disabled={saving}>{saving ? 'Сохраняем…' : 'Сохранить'}</button></div>
     </form>
   </CardSettingsDialog>}{confirmingDelete && <ListDeleteDialog id={`delete-note-title-${note.id}`} title="Удалить заметку?" error={error} busy={deleting} confirmLabel="Удалить" onClose={() => setConfirmingDelete(false)} onConfirm={deleteNote} theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme}>
     «{note.title}» будет удалена без возможности восстановления.

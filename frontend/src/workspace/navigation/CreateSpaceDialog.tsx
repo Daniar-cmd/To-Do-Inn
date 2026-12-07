@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import { CloseIcon, PlusIcon } from '../../ui/index.ts';
 import { WidgetDialog } from '../widgets/WidgetDialog.tsx';
-import { accentInk, defaultSpaceAccent, spacePalette } from './personalSpaces.ts';
+import { accentInk, defaultSpaceAccent, spaceAccentForTheme, spacePalette } from './personalSpaces.ts';
 import type { PersonalSpace } from '../types.ts';
 import { defaultSpaceIcon, SpaceIcon, spaceIcons } from './SpaceIcon.tsx';
 import { SidebarIcon } from './icons.tsx';
@@ -18,8 +18,9 @@ const defaultDraft: SpaceDraft = { name: '', description: '', icon: defaultSpace
 const svgMaxBytes = 4096;
 const validHex = /^#[0-9a-f]{6}$/i;
 
-export function CreateSpaceDialog({ space, onCreate, onClose, onDelete, onArchive, canDelete }: {
+export function CreateSpaceDialog({ space, theme = 'light', onCreate, onClose, onDelete, onArchive, canDelete }: {
   space?: PersonalSpace;
+  theme?: string;
   onCreate: (space: SpaceDraft) => Promise<void>;
   onClose: () => void;
   onDelete?: () => void;
@@ -45,9 +46,10 @@ export function CreateSpaceDialog({ space, onCreate, onClose, onDelete, onArchiv
   const rgb = customColor ?? defaultSpaceAccent;
   const accent = draft.accent === 'custom' ? rgb : draft.accent;
   const monochrome = accent === 'monochrome';
-  const ink = monochrome ? undefined : accentInk(accent);
+  const displayAccent = spaceAccentForTheme(accent, theme);
+  const ink = monochrome ? undefined : accentInk(displayAccent);
   const style = {
-    '--draft-space-color': monochrome ? undefined : accent,
+    '--draft-space-color': monochrome ? undefined : displayAccent,
     '--draft-space-ink': ink,
     '--draft-space-shade': monochrome ? undefined : ink === '#ffffff' ? '#000000' : '#ffffff',
     '--custom-space-color': rgb,
@@ -119,7 +121,7 @@ export function CreateSpaceDialog({ space, onCreate, onClose, onDelete, onArchiv
 
   return <WidgetDialog className={`workspace-space-dialog${monochrome ? ' is-monochrome' : ''}`}
     style={style} title={space ? 'Настройки пространства' : 'Новое пространство'} canSave={!draft.name.trim() || canSave}
-    saveLabel={space ? 'Сохрани' : 'Создать пространство'} busy={saving} onSave={() => void save()} onClose={onClose}
+    saveLabel={space ? 'Сохранить' : 'Создать пространство'} busy={saving} onSave={() => void save()} onClose={onClose}
     leadingAction={onDelete && <span className="workspace-space-dialog__lifecycle-actions">
       <button className="workspace-space-dialog__lifecycle workspace-space-dialog__lifecycle--delete" type="button"
         title="Удалить пространство" aria-label="Удалить пространство" disabled={saving || !canDelete} onClick={onDelete}><SidebarIcon name="trash" /></button>
@@ -177,7 +179,7 @@ export function CreateSpaceDialog({ space, onCreate, onClose, onDelete, onArchiv
         {spacePalette.map(color => <label key={color.value} title={color.label}>
           <input type="radio" name={id + '-accent'} aria-label={color.label} checked={draft.accent === color.value}
             onChange={() => selectAccent(color.value)} />
-          <span style={{ backgroundColor: color.value }} />
+          <span style={{ backgroundColor: spaceAccentForTheme(color.value, theme) }} />
         </label>)}
       </div>
       <div className="workspace-space-dialog__modes">
