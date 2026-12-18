@@ -562,6 +562,7 @@
   font-size: 0.78rem;
 
   &__brand { display: inline-flex; min-width: 0; align-items: center; gap: 9px; }
+  &__logo-wrap { flex: none; }
   &__logo { display: block; width: 92px; height: auto; }
 
   a {
@@ -578,3 +579,12 @@
 }
 
 .workspace-shell[data-theme='dark'] .workspace-footer__logo { filter: brightness(0) invert(.92); }
+
+.workspace-shell[data-space-accent] .workspace-footer__logo-wrap {
+  background: var(--space-color);
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+
+  .workspace-footer__logo { opacity: 0; }
+}

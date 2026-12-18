@@ -1336,7 +1336,9 @@ export function Workspace() {
         </main>
 
       <footer className="workspace-footer">
-        <span className="workspace-footer__brand"><img className="workspace-footer__logo" src={brandLogo} alt="To Do Inn!" /><span aria-hidden="true">·</span> Пространство для важных дел</span>
+        <span className="workspace-footer__brand"><span className="workspace-footer__logo-wrap" style={spaceAccent ? { maskImage: `url("${brandLogo}")` } : undefined}>
+          <img className="workspace-footer__logo" src={brandLogo} alt="To Do Inn!" />
+        </span><span aria-hidden="true">·</span> Пространство для важных дел</span>
         <a href="https://github.com/Daniar-cmd/To-Do-Inn" target="_blank" rel="noreferrer">О проекте</a>
       </footer>
         </div>
