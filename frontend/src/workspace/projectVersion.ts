@@ -1,1 +1,3 @@
-export const projectVersion = '1.1';
+import { releaseNotes } from './releaseNotes.ts';
+
+export const projectVersion = releaseNotes[0].version;
