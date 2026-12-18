@@ -29,6 +29,7 @@ import { listThemes, uiText } from '../ui/text.ts';
 import { imageUploadMaxBytes } from '../uploadLimits.ts';
 import brandLogo from '../../../assets/branding/ToDo-Inn-logo.svg';
 import { projectVersion } from './projectVersion.ts';
+import { ReleaseNotesDialog } from './ReleaseNotesDialog.tsx';
 import type { Board, Flag, List, Note, Notification, PersonalSpace, Profile, ProfileDraft, SearchResult, SpaceDeletionMode, Task, UndoSpace, WorkspaceStorage } from './types.ts';
 
 const accountTypeLabels = {
@@ -123,6 +124,7 @@ export function Workspace() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState('all');
   const [sidebarSettingsOpen, setSidebarSettingsOpen] = useState(false);
+  const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
   const sidebarVisibilityKey = account ? `todo-inn-sidebar-visibility-${account.id}` : null;
   const sidebarOrderKey = account && board ? `todo-inn-sidebar-order-${account.id}-${boardSpaceKey(board)}` : null;
   const savedSidebarVisibility = useMemo(() => sidebarVisibilityKey ? readSidebarPreference<SidebarVisibility>(sidebarVisibilityKey, {}) : {}, [sidebarVisibilityKey]);
@@ -1341,10 +1343,12 @@ export function Workspace() {
           <img className="workspace-footer__logo" src={brandLogo} alt="To Do Inn!" />
         </span><span aria-hidden="true">·</span> Пространство для важных дел</span>
         <span className="workspace-footer__links">
-          <span>Версия {projectVersion}</span>
+          <button type="button" className="workspace-footer__version" aria-haspopup="dialog"
+            onClick={() => setReleaseNotesOpen(true)}>Версия {projectVersion}</button>
           <a href="https://github.com/Daniar-cmd/To-Do-Inn" target="_blank" rel="noreferrer">О проекте</a>
         </span>
       </footer>
+      {releaseNotesOpen && <ReleaseNotesDialog onClose={() => setReleaseNotesOpen(false)} />}
         </div>
       </div>
       {(boardFormOpen || boardSettingsOpen) && <div className="board-form-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !creatingBoard) { setBoardFormOpen(false); setBoardSettingsOpen(false); } }}>
