@@ -28,6 +28,7 @@ import { UserIcon, PlusIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, No
 import { listThemes, uiText } from '../ui/text.ts';
 import { imageUploadMaxBytes } from '../uploadLimits.ts';
 import brandLogo from '../../../assets/branding/ToDo-Inn-logo.svg';
+import { projectVersion } from './projectVersion.ts';
 import type { Board, Flag, List, Note, Notification, PersonalSpace, Profile, ProfileDraft, SearchResult, SpaceDeletionMode, Task, UndoSpace, WorkspaceStorage } from './types.ts';
 
 const accountTypeLabels = {
@@ -1339,7 +1340,10 @@ export function Workspace() {
         <span className="workspace-footer__brand"><span className="workspace-footer__logo-wrap" style={spaceAccent ? { maskImage: `url("${brandLogo}")` } : undefined}>
           <img className="workspace-footer__logo" src={brandLogo} alt="To Do Inn!" />
         </span><span aria-hidden="true">·</span> Пространство для важных дел</span>
-        <a href="https://github.com/Daniar-cmd/To-Do-Inn" target="_blank" rel="noreferrer">О проекте</a>
+        <span className="workspace-footer__links">
+          <span>Версия {projectVersion}</span>
+          <a href="https://github.com/Daniar-cmd/To-Do-Inn" target="_blank" rel="noreferrer">О проекте</a>
+        </span>
       </footer>
         </div>
       </div>

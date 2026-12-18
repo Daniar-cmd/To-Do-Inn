@@ -563,6 +563,7 @@
 
   &__brand { display: inline-flex; min-width: 0; align-items: center; gap: 9px; }
   &__logo-wrap { flex: none; }
+  &__links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; }
   &__logo { display: block; width: 92px; height: auto; }
 
   a {
