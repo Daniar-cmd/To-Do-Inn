@@ -226,7 +226,7 @@ $weekend-accent: #ad354b;
     font-size: .78rem;
 
     span { text-transform: capitalize; }
-    button.list-option-button { min-width: 28px; width: 28px; height: 28px; background: transparent; }
+    button.list-option-button:is(.workspace-home__previous, .workspace-home__next) { min-width: 28px; width: 28px; height: 28px; flex: none; background: transparent; }
     button.list-option-button:hover { background: var(--workspace-hover); }
     button svg { width: 15px; height: 15px; }
   }

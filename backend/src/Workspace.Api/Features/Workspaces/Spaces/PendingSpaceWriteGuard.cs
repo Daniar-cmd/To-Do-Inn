@@ -23,6 +23,7 @@ internal static class PendingSpaceWriteGuard
         var spaceId = action == "create_board" ? Id(input, "personal_space_id")
             : action == "move_board" ? Id(input, "target_space_id") : null;
         Add(boards, input, "board_id");
+        if (action == "create_task") Add(boards, input, "inbox_board_id");
         Add(lists, input, "list_id");
         Add(notes, input, "note_id");
         Add(tasks, input, "task_id");

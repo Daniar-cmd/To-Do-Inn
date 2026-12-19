@@ -23,7 +23,7 @@ test('workspace components render safely and guard editing/deletion event handle
       name: 'expose-workspace-components-for-tests',
       enforce: 'pre',
       transform(code, id) {
-        if (id.endsWith('/workspace/ListCard.tsx')) {
+        if (id.endsWith('/workspace/useTaskComposer.tsx')) {
           // Keep portal children inspectable during the server-side event-handler tests.
           return code.replace("import { createPortal } from 'react-dom';", 'const createPortal = (children) => children;');
         }
@@ -42,6 +42,90 @@ test('workspace components render safely and guard editing/deletion event handle
     const { MoveDestinationPicker } = await server.ssrLoadModule('/src/workspace/MoveDestinationPicker.tsx');
     const { ListDatePicker } = await server.ssrLoadModule('/src/workspace/ListDatePicker.tsx');
     const { FlagIcon } = await server.ssrLoadModule('/src/ui/icons.tsx');
+    await t.test('calendar context action opens the standard task composer with the clicked date', async () => {
+      const { WorkspaceCalendar } = await server.ssrLoadModule('/src/workspace/WorkspaceCalendar.tsx');
+      const { dateKey } = await server.ssrLoadModule('/src/workspace/listDate.ts');
+      const previousDocument = testGlobals.document;
+      const previousWindow = testGlobals.window;
+      testGlobals.document = { body: {} };
+      testGlobals.window = { innerWidth: 1000, innerHeight: 700 };
+      let stage = 0;
+      let expectedDate = '';
+      try {
+        function Probe() {
+          const nodes = elements(WorkspaceCalendar({
+            boardId: 1, lists: [{ id: 2, name: 'Планы' }], flags: [], csrfToken: 'test',
+            onOpenTask() {}, onTaskCreated() {}, onFlagCreated() {},
+          }));
+          if (stage++ === 0) {
+            const days = nodes.filter(node => node.type === 'button' && node.props.className?.startsWith('workspace-calendar__day'));
+            const today = days.findIndex(node => node.props['aria-current'] === 'date');
+            assert.ok(today >= 0);
+            const offset = today === days.length - 1 ? -1 : 1;
+            const date = new Date();
+            date.setDate(date.getDate() + offset);
+            expectedDate = dateKey(date);
+            const day = days[today + offset];
+            day.props.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 120, clientY: 100,
+              currentTarget: { getBoundingClientRect: () => ({ left: 100, bottom: 120 }) } });
+          } else if (stage === 2) {
+            const action = nodes.find(node => node.type === 'button' && Array.isArray(node.props.children)
+              && node.props.children.includes('Новая задача'));
+            assert.ok(action);
+            action.props.onClick();
+          } else {
+            assert.ok(nodes.some(node => node.props.className === 'task-create-dialog'));
+            assert.ok(nodes.some(node => node.props.dueDate === expectedDate));
+            assert.ok(nodes.some(node => node.type?.name === 'TaskDestinationPicker' && node.props.activeBoardId === 1 && node.props.selectedList === undefined));
+          }
+          return null;
+        }
+        renderToStaticMarkup(React.createElement(Probe));
+        assert.equal(stage, 3);
+      } finally {
+        testGlobals.document = previousDocument;
+        testGlobals.window = previousWindow;
+      }
+    });
+    await t.test('calendar create buttons use the same form with an optional date and the board menu defaulting to Inbox', async () => {
+      const { WorkspaceCalendar } = await server.ssrLoadModule('/src/workspace/WorkspaceCalendar.tsx');
+      const previousDocument = testGlobals.document;
+      testGlobals.document = { body: {} };
+      try {
+        for (const fromAgenda of [false, true]) {
+          let opened = false;
+          function Probe() {
+            const nodes = elements(WorkspaceCalendar({
+              boardId: 1, boards: [{ id: 1, name: 'Личная' }, { id: 3, name: 'Работа' }],
+              lists: [{ id: 2, name: 'Планы' }], flags: [], csrfToken: 'test',
+              onOpenTask() {}, onTaskCreated() {}, onFlagCreated() {},
+            }));
+            if (!opened) {
+              opened = true;
+              const create = nodes.find(node => node.type === 'button' && (fromAgenda
+                ? node.props.className === 'workspace-calendar__agenda-create'
+                : node.props.className?.includes('workspace-page-heading__action')));
+              assert.ok(create);
+              create.props.onClick({ currentTarget: {} });
+            } else {
+              assert.ok(nodes.some(node => node.props.className === 'task-create-dialog'));
+              const taskDate = nodes.find(node => Object.hasOwn(node.props, 'dueDate'));
+              assert.ok(taskDate);
+              assert.equal(Boolean(taskDate.props.dueDate), fromAgenda);
+              const picker = nodes.find(node => node.type?.name === 'TaskDestinationPicker');
+              assert.ok(picker);
+              assert.equal(picker.props.activeBoardId, 1);
+              assert.equal(picker.props.selectedList, undefined);
+              assert.deepEqual(picker.props.activeLists.map((list: { id: number }) => list.id), [2]);
+            }
+            return null;
+          }
+          renderToStaticMarkup(React.createElement(Probe));
+        }
+      } finally {
+        testGlobals.document = previousDocument;
+      }
+    });
     await t.test('all flags use the task SVG and default to the surrounding text color', () => {
       const plain = renderToStaticMarkup(React.createElement(FlagIcon));
       const selected = renderToStaticMarkup(React.createElement(FlagIcon, { color: 'green' }));

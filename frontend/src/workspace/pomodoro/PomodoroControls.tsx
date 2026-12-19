@@ -104,7 +104,7 @@ export function PomodoroControls({ timer, inPanel = false }: { timer: Pomodoro; 
   </div>;
 }
 
-export function PomodoroHeader({ timer }: { timer: Pomodoro }) {
+export function PomodoroHeader({ timer, inSidebar = false }: { timer: Pomodoro; inSidebar?: boolean }) {
   const { stage } = timer.state;
   const remaining = useRemaining(stage);
   const [open, setOpen] = useState(false);
@@ -130,11 +130,13 @@ export function PomodoroHeader({ timer }: { timer: Pomodoro }) {
     };
   }, [open]);
 
-  return <div ref={root} className="pomodoro-header">
-    <button ref={trigger} type="button" className="list-option-button pomodoro-header__trigger"
+  return <div ref={root} className={inSidebar ? 'pomodoro-header is-in-sidebar' : 'pomodoro-header'}>
+    <button ref={trigger} type="button" className={inSidebar ? 'workspace-navigation__row pomodoro-header__trigger' : 'list-option-button pomodoro-header__trigger'}
       aria-label="Таймер Помодоро" aria-expanded={open} aria-controls={open ? panel : undefined}
       title={`${phases[stage.phase]} · ${formatRemaining(remaining)}`} onClick={() => setOpen(!open)}>
-      <TimerIcon /><span className="pomodoro-header__time" aria-hidden="true">{formatRemaining(remaining)}</span>
+      {inSidebar ? <><span className="workspace-navigation__icon"><TimerIcon /></span>
+        <span className="workspace-navigation__row-label">Помодоро</span></> : <TimerIcon />}
+      <span className="pomodoro-header__time" aria-hidden="true">{formatRemaining(remaining)}</span>
     </button>
     {open && <section id={panel} className="pomodoro-header__panel" aria-label="Таймер Помодоро">
       <header className="pomodoro__heading">

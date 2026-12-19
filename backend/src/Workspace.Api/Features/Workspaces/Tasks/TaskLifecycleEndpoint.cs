@@ -17,6 +17,7 @@ public static class TaskLifecycleEndpoint
     {
         var userId = WorkspaceActor.From(context).Id;
         long taskId;
+        bool calendarDelete = false;
         try
         {
             using var document = supplied is null
@@ -27,6 +28,12 @@ public static class TaskLifecycleEndpoint
                 || actualAction.GetString() != action
                 || !input.TryGetProperty("task_id", out var task) || !TaskEndpoints.TryId(task, out taskId))
                 return Error(422, "Некорректная задача.");
+            if (action == "delete_task" && input.TryGetProperty("calendar_delete", out var fromCalendar))
+            {
+                if (fromCalendar.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Error(422, "Некорректная задача.");
+                calendarDelete = fromCalendar.GetBoolean();
+            }
         }
         catch (Exception exception) when (exception is JsonException || supplied is not null && exception is InvalidOperationException)
         {
@@ -45,7 +52,8 @@ public static class TaskLifecycleEndpoint
 
             const string findTaskSql = """
                 SELECT boards.user_id, tasks.is_completed, tasks.repeat_interval,
-                    tasks.repeat_series_id, tasks.repeat_sequence
+                    tasks.repeat_series_id, tasks.repeat_sequence,
+                    (tasks.due_date IS NOT NULL OR tasks.deadline IS NOT NULL) AS scheduled
                 FROM tasks
                 JOIN task_lists AS lists ON lists.id = tasks.list_id AND lists.user_id = tasks.user_id
                 JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
@@ -63,6 +71,7 @@ public static class TaskLifecycleEndpoint
             string? repeat;
             Guid? seriesId;
             int sequence;
+            bool scheduled;
             await using (var findTask = new NpgsqlCommand(findTaskSql, connection, transaction))
             {
                 findTask.Parameters.Add("task_id", NpgsqlDbType.Bigint).Value = taskId;
@@ -74,6 +83,7 @@ public static class TaskLifecycleEndpoint
                 repeat = reader.IsDBNull(2) ? null : reader.GetString(2);
                 seriesId = reader.IsDBNull(3) ? null : reader.GetGuid(3);
                 sequence = reader.GetInt32(4);
+                scheduled = reader.GetBoolean(5);
             }
 
             if (action == "stop_task_repeat")
@@ -88,7 +98,8 @@ public static class TaskLifecycleEndpoint
                 return Results.Json(new { success = true, data = new { updated = true } });
             }
 
-            if (!completed) return Error(409, "Можно удалить только выполненную задачу.");
+            if (calendarDelete && !scheduled) return Error(409, "У этой задачи больше нет даты или дедлайна.");
+            if (!calendarDelete && !completed) return Error(409, "Можно удалить только выполненную задачу.");
             if (repeat is not null)
             {
                 await using var findNext = new NpgsqlCommand(

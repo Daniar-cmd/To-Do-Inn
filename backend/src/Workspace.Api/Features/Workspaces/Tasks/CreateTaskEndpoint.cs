@@ -19,7 +19,11 @@ public static class CreateTaskEndpoint
         ILoggerFactory loggerFactory, JsonElement? supplied)
     {
         var userId = WorkspaceActor.From(context).Id;
-        long listId;
+        long listId = 0;
+        long inboxBoardId = 0;
+        var inboxName = WorkspaceInbox.ListName;
+        var inboxDescription = "";
+
         string title;
         string description;
         bool important;
@@ -43,9 +47,30 @@ public static class CreateTaskEndpoint
             if (input.ValueKind != JsonValueKind.Object
                 || !input.TryGetProperty("action", out var action) || action.ValueKind != JsonValueKind.String
                 || action.GetString() != "create_task"
-                || !input.TryGetProperty("list_id", out var list) || !TaskEndpoints.TryId(list, out listId)
                 || !input.TryGetProperty("title", out var titleValue) || titleValue.ValueKind != JsonValueKind.String)
                 return Error(422, "Введите название задачи (не более 240 символов).");
+            var targetsList = input.TryGetProperty("list_id", out var list);
+            var targetsInbox = input.TryGetProperty("inbox_board_id", out var inboxBoard);
+            if (targetsList == targetsInbox
+                || targetsList && !TaskEndpoints.TryId(list, out listId)
+                || targetsInbox && (inboxBoard.ValueKind != JsonValueKind.Number || !inboxBoard.TryGetInt64(out inboxBoardId) || inboxBoardId <= 0))
+                return Error(422, "Выберите список или входящие.");
+
+            if (input.TryGetProperty("inbox_calendar_day", out var calendarDay))
+            {
+                if (!targetsInbox || calendarDay.ValueKind is not (JsonValueKind.Null or JsonValueKind.String))
+                    return Error(422, "Проверьте дату календаря.");
+                inboxName = WorkspaceInbox.CalendarListName;
+                inboxDescription = WorkspaceInbox.CalendarListDescription;
+                if (calendarDay.ValueKind == JsonValueKind.String)
+                {
+                    if (!DateOnly.TryParseExact(calendarDay.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var day))
+                        return Error(422, "Проверьте дату календаря.");
+                    inboxName = day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+                }
+            }
+
             title = titleValue.GetString()!.Trim(TrimChars);
             if (title.Length == 0 || title.EnumerateRunes().Count() > 240)
                 return Error(422, "Введите название задачи (не более 240 символов).");
@@ -105,28 +130,51 @@ public static class CreateTaskEndpoint
             if (!await TaskEndpoints.CheckWriter(context, connection, transaction))
                 return Error(401, "Требуется войти в аккаунт.");
 
-            const string findListSql = """
-                SELECT lists.board_id, boards.user_id FROM task_lists AS lists
-                JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = lists.user_id
-                WHERE lists.id = @list_id AND (
-                    (boards.user_id = @user_id AND boards.corporate_account_id IS NULL)
-                    OR EXISTS (
-                        SELECT 1 FROM corporate_account_members AS members
-                        WHERE members.corporate_account_id = boards.corporate_account_id
-                          AND members.user_id = @user_id AND members.accepted_at IS NOT NULL
-                    )
-                )
+            const string boardAccess = """
+                ((boards.user_id = @user_id AND boards.corporate_account_id IS NULL)
+                 OR EXISTS (
+                    SELECT 1 FROM corporate_account_members AS members
+                    WHERE members.corporate_account_id = boards.corporate_account_id
+                      AND members.user_id = @user_id AND members.accepted_at IS NOT NULL
+                 ))
                 """;
+            if (inboxBoardId > 0)
+            {
+                const string ensureInboxSql = """
+                    INSERT INTO task_lists (user_id, board_id, name, description)
+                    SELECT boards.user_id, boards.id, @inbox_name, @description
+                    FROM active_workspace_boards boards
+                    WHERE boards.id = @inbox_board_id AND
+                    """ + " " + boardAccess + " ON CONFLICT (board_id, name) DO NOTHING";
+                await using var ensureInbox = new NpgsqlCommand(ensureInboxSql, connection, transaction);
+                ensureInbox.Parameters.AddWithValue("inbox_board_id", inboxBoardId);
+                ensureInbox.Parameters.AddWithValue("inbox_name", inboxName);
+                ensureInbox.Parameters.AddWithValue("description", inboxDescription);
+                ensureInbox.Parameters.AddWithValue("user_id", userId);
+                await ensureInbox.ExecuteNonQueryAsync(context.RequestAborted);
+            }
+
+            const string findListSql = """
+                SELECT lists.board_id, boards.user_id, lists.id, lists.description FROM task_lists AS lists
+                JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = lists.user_id
+                WHERE (lists.id = @list_id OR lists.board_id = @inbox_board_id AND lists.name = @inbox_name)
+                  AND
+                """ + " " + boardAccess;
             long boardId;
             long ownerId;
             await using (var findList = new NpgsqlCommand(findListSql, connection, transaction))
             {
                 findList.Parameters.Add("list_id", NpgsqlDbType.Bigint).Value = listId;
                 findList.Parameters.Add("user_id", NpgsqlDbType.Bigint).Value = userId;
+                findList.Parameters.AddWithValue("inbox_board_id", inboxBoardId);
+                findList.Parameters.AddWithValue("inbox_name", inboxName);
                 await using var reader = await findList.ExecuteReaderAsync(context.RequestAborted);
                 if (!await reader.ReadAsync(context.RequestAborted)) return Error(404, "Список не найден.");
                 boardId = reader.GetInt64(0);
                 ownerId = reader.GetInt64(1);
+                listId = reader.GetInt64(2);
+                if (inboxDescription.Length > 0 && reader.GetString(3) != inboxDescription)
+                    return Error(409, "Список с таким названием уже есть на доске. Выберите его через кнопку «Доска».");
             }
 
             // Serializes append order for members who create tasks in the same shared list.

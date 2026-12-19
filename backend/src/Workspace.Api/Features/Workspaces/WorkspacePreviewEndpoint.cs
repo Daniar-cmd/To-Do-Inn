@@ -50,10 +50,10 @@ internal static class WorkspacePreviewEndpoint
                     configuration, loggerFactory, context.RequestAborted, home: (month.Value, currentWeek.Value));
             }
             var flagId = view?.StartsWith("flag:", StringComparison.Ordinal) == true ? ParsePositiveId(view[5..]) : null;
-            if (view is not null && (boardId is null || search.Length > 0 || view != "important" && flagId is null))
+            if (view is not null && (boardId is null || search.Length > 0 || view is not ("important" or "inbox") && flagId is null))
                 return Error(422, "Некорректный фильтр пространства.");
             return await WorkspaceReadEndpoint.ReadForUser(session.Id, session.PasswordVersion, boardId, search,
-                configuration, loggerFactory, context.RequestAborted, view is not null, flagId);
+                configuration, loggerFactory, context.RequestAborted, view is not null, flagId, inbox: view == "inbox");
         }
         var post = HttpMethods.IsPost(request.Method);
         if (!post && !HttpMethods.IsDelete(request.Method))

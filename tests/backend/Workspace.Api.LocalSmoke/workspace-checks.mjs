@@ -149,8 +149,17 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.ok(shortMonth.events.some(event => event.id === futureTask.id && event.date === '2027-03-14'));
     sql(`UPDATE tasks SET deadline = DATE '2027-03-15' WHERE id = ${futureTask.id}`);
     assert.ok(!(await query(200, homeQuery(board.id, '2027-02-01'))).events.some(event => event.id === futureTask.id));
-    await post(200, 'toggle_task', { task_id: futureTask.id, is_completed: true });
-    await post(200, 'delete_task', { task_id: futureTask.id });
+    await call(endpoint, 404, { action: 'update_task', task_id: futureTask.id, title: 'Foreign edit',
+        calendar_date: nextMonth, calendar_deadline: true }, foreignCsrf, foreign);
+    await post(200, 'update_task', { task_id: futureTask.id, title: 'Updated calendar deadline',
+        description: 'Updated annotation', calendar_date: nextMonth, calendar_deadline: true, scheduled_time: '14:00' });
+    const updatedDeadline = (await query(200, homeQuery(board.id, nextMonth))).events.find(event => event.id === futureTask.id);
+    assert.deepEqual(updatedDeadline, { ...followingCalendar.events.find(event => event.id === futureTask.id),
+        title: 'Updated calendar deadline', description: 'Updated annotation', time: '14:00:00' });
+    await post(409, 'delete_task', { task_id: futureTask.id });
+    await post(200, 'delete_task', { task_id: futureTask.id, calendar_delete: true });
+    assert.ok(!(await query(200, homeQuery(board.id, nextMonth))).events.some(event => event.id === futureTask.id));
+    expireLimits();
     await post(422, 'create_task', { list_id: source.id, title: 'Time needs location', scheduled_time: '12:00' });
     await post(409, 'delete_task', { task_id: recurring.id });
     await post(200, 'toggle_task', { task_id: recurring.id, is_completed: true });
@@ -475,6 +484,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.ok(archivedView.boards.some(item => item.id === sibling.id));
     assert.equal((await query(200)).board.id, initial.board.id);
     await post(409, 'create_task', { list_id: archivedView.lists[0].id, title: 'Blocked in archive' });
+    await post(409, 'create_task', { inbox_board_id: sibling.id, title: 'Inbox blocked in archive' });
     await post(409, 'create_flag', { board_id: sibling.id, name: 'Blocked flag' });
     await post(409, 'copy_board', { board_id: sibling.id });
     await post(409, 'create_board', { personal_space_id: spaceId, name: 'Blocked board' });
@@ -562,6 +572,30 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     await post(200, 'delete_note', { note_id: moveNote.id });
     assert.equal(sql('SELECT count(*) FROM notes WHERE id = ' + moveNote.id), '0');
     console.log('Space settings, password confirmation, delayed/immediate deletion, undo, isolation and purge verified.');
+
+    expireLimits();
+    const { task: inboxTask } = await post(201, 'create_task', { inbox_board_id: moveBoard.id, title: 'Calendar inbox task' });
+    const { task: anotherInboxTask } = await post(201, 'create_task', { inbox_board_id: moveBoard.id, title: 'Another inbox task' });
+    assert.equal(inboxTask.list_id, anotherInboxTask.list_id);
+    const inbox = await query(200, '?board_id=' + initialBoard + '&view=inbox');
+    assert.ok(inbox.lists.some(list => list.id === inboxTask.list_id && list.name === 'Входящие'));
+    assert.ok(inbox.tasks.some(task => task.id === inboxTask.id));
+    assert.ok(!inbox.tasks.some(task => task.id === moveTask.id));
+    await call(endpoint, 404, { action: 'create_task', inbox_board_id: moveBoard.id, title: 'Foreign inbox' }, foreignCsrf, foreign);
+
+    const calendarTask = (await post(201, 'create_task', {
+        inbox_board_id: moveBoard.id, inbox_calendar_day: '2027-01-03', title: 'Dated quick note'
+    })).task;
+    const identicalDay = (await post(201, 'create_task', {
+        inbox_board_id: moveBoard.id, inbox_calendar_day: '2027-01-03', title: 'Another dated quick note'
+    })).task;
+    assert.equal(calendarTask.list_id, identicalDay.list_id);
+    const headerTask = (await post(201, 'create_task', {
+        inbox_board_id: moveBoard.id, inbox_calendar_day: null, title: 'Header quick note'
+    })).task;
+    const calendarInbox = await query(200, '?board_id=' + initialBoard + '&view=inbox');
+    assert.equal(calendarInbox.lists.find(list => list.id === calendarTask.list_id)?.name, '03.01.2027');
+    assert.equal(calendarInbox.lists.find(list => list.id === headerTask.list_id)?.name, 'Быстрые заметки. Календарь');
 
     console.log('Workspace access, boards, lists, task ordering, search, notes, image upload, list trash, personal space archives and access isolation verified.');
 }

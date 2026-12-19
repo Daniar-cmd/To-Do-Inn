@@ -1,0 +1,473 @@
+@use '../variables' as v;
+
+.workspace-calendar {
+  --calendar-accent: var(--space-color, #{v.$task-accent});
+  --calendar-ink: var(--space-color-ink, #fff);
+  --calendar-holiday: #ad354b;
+
+  display: grid;
+  width: min(100%, 1440px);
+  min-width: 0;
+  gap: 12px;
+  margin-inline: auto;
+  color: var(--workspace-text);
+
+  [data-theme='dark'] & { --calendar-holiday: #ff899d; }
+
+  &__navigation, &__views {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 12px;
+    margin-block: 4px 2px;
+  }
+
+  &__today-date {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    min-width: 0;
+    margin: 0;
+    font-size: clamp(1.05rem, 3vw, 1.32rem);
+    font-weight: 650;
+    white-space: nowrap;
+    text-transform: capitalize;
+
+    time {
+      color: var(--workspace-muted);
+      font-size: .82em;
+      font-weight: 550;
+    }
+  }
+
+  &__views {
+    justify-self: center;
+    padding: 3px;
+    border: 1px solid var(--workspace-border);
+    border-radius: v.$task-control-radius;
+    background: var(--workspace-surface);
+  }
+
+  &__navigation {
+    justify-self: end;
+    gap: 6px;
+  }
+
+  &__toolbar &__navigation > .list-option-button:is(.workspace-home__previous, .workspace-home__next) {
+    display: grid;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0;
+    place-items: center;
+
+    svg { width: 18px; height: 18px; stroke-width: 2; }
+  }
+
+  &__toolbar &__text-button {
+    width: auto;
+    height: 38px;
+    background: transparent;
+    &:disabled { opacity: .48; cursor: default; }
+    padding-inline: 12px;
+    font: inherit;
+    font-size: .9rem;
+    white-space: nowrap;
+  }
+
+  &__navigation &__text-button {
+    min-width: max-content;
+    flex: none;
+    height: 34px;
+
+    &:hover:not(:disabled) { background: var(--workspace-hover); }
+  }
+
+  &__views &__text-button {
+    height: 34px;
+    border-color: transparent;
+
+    &[aria-pressed='true'], &[aria-pressed='true']:hover {
+      border-color: transparent;
+      background: color-mix(in srgb, var(--calendar-accent) 20%, var(--workspace-surface));
+      color: var(--workspace-text);
+      cursor: default;
+      transform: none;
+      box-shadow: none;
+    }
+  }
+
+  &__weekdays, &__month {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  &__weekdays {
+    margin-bottom: -6px;
+    color: var(--workspace-muted);
+    font-size: .78rem;
+    font-weight: 600;
+    text-align: center;
+
+    .is-holiday { color: var(--calendar-holiday); }
+  }
+
+  &__month-window {
+    overflow: clip;
+    border: 1px solid var(--workspace-border);
+    border-radius: 10px;
+    background: var(--workspace-surface);
+  }
+
+  &__month {
+    gap: 0;
+    grid-auto-rows: clamp(106px, 8.5cqi, 126px);
+
+    @media (prefers-reduced-motion: no-preference) {
+      &[data-direction] {
+        --calendar-page-offset: 10px;
+        animation: calendar-page-in 230ms v.$ease-out both;
+      }
+      &[data-direction='previous'] { --calendar-page-offset: -10px; }
+    }
+  }
+
+  &__day {
+    position: relative;
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    overflow: hidden;
+    gap: 3px;
+    padding: 6px;
+    border: 0;
+    border-block-end: 1px solid var(--workspace-border);
+    border-inline-end: 1px solid var(--workspace-border);
+    border-radius: 0;
+    background: var(--workspace-surface);
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color v.$motion-menu ease, border-color v.$motion-menu ease;
+
+    &:nth-child(7n) { border-inline-end: 0; }
+    &:nth-last-child(-n+7) { border-block-end: 0; }
+    &:hover { background: var(--workspace-hover); }
+    &[data-selected='true'] {
+      box-shadow: inset 0 0 0 1px var(--calendar-accent);
+      background: color-mix(in srgb, var(--calendar-accent) 12%, var(--workspace-surface));
+    }
+    &.is-holiday .workspace-calendar__number { color: var(--calendar-holiday); }
+    &.is-adjacent {
+      background: color-mix(in srgb, var(--workspace-surface) 55%, var(--workspace-bg));
+      color: var(--workspace-muted);
+      .workspace-calendar__number { opacity: .65; }
+      > .workspace-calendar__event { opacity: .72; }
+    }
+    &.is-adjacent[data-selected='true'] {
+      background: color-mix(in srgb, var(--calendar-accent) 12%, var(--workspace-surface));
+    }
+    &[data-current='true'] .workspace-calendar__number {
+      background: var(--calendar-accent);
+      color: var(--calendar-ink);
+      font-weight: 700;
+    }
+    &.is-holiday[aria-current='date'] .workspace-calendar__number {
+      background: #ad354b;
+      color: #fff;
+    }
+  }
+
+  &__day-trigger {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+
+    &:focus-visible { outline: 2px solid var(--calendar-accent); outline-offset: -2px; }
+  }
+
+  &__day-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__number {
+    margin-inline-start: auto;
+    display: grid;
+    min-width: 25px;
+    height: 25px;
+    justify-self: end;
+    place-items: center;
+    border-radius: v.$task-control-radius;
+    font-size: .85rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__event, &__agenda-entry, .workspace-calendar-mobile__dot {
+    --entry-accent: var(--calendar-accent);
+    @each $theme, $color in v.$list-colors {
+      &[data-list-theme='#{'' + $theme}'] { --entry-accent: #{$color}; }
+    }
+    &.is-holiday { --entry-accent: var(--calendar-holiday); }
+  }
+
+  &__event {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+    padding: 2px 5px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--entry-accent) 14%, var(--workspace-surface));
+    color: color-mix(in srgb, var(--entry-accent) 37%, var(--workspace-text));
+    font-size: .74rem;
+    line-height: 1.25;
+    &::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--entry-accent);
+    }
+
+    > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+
+  span#{&}__event, &__day-header { pointer-events: none; }
+
+  button#{&}__event {
+    position: relative;
+    border: 0;
+    font-family: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover, &:focus-visible {
+      opacity: 1;
+      background: color-mix(in srgb, var(--entry-accent) 25%, var(--workspace-surface));
+      color: var(--workspace-text);
+    }
+    &:focus-visible { outline: 1px solid var(--entry-accent); outline-offset: -1px; }
+  }
+
+  &__year {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(8px, 2cqi, 22px);
+  }
+
+  &__year-month {
+    display: grid;
+    min-width: 0;
+    gap: 8px;
+    padding: clamp(8px, 1.4cqi, 16px);
+    border: 1px solid transparent;
+    border-radius: v.$task-control-radius;
+    background: transparent;
+    color: var(--workspace-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover, &:focus-visible {
+      border-color: var(--workspace-border);
+      background: var(--workspace-hover);
+    }
+    &:focus-visible { outline: 2px solid var(--calendar-accent); outline-offset: -2px; }
+  }
+
+  &__year-title {
+    font-size: clamp(.85rem, 2cqi, 1.1rem);
+    font-weight: 650;
+    text-transform: capitalize;
+  }
+
+  &__year-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    font-size: clamp(.63rem, 1.4cqi, .81rem);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+
+    > span {
+      display: grid;
+      min-height: 20px;
+      place-items: center;
+      border-radius: 6px;
+    }
+
+    > span:nth-child(-n+7) { margin-bottom: 3px; color: var(--workspace-muted); font-weight: 600; }
+    > span.is-holiday { color: var(--calendar-holiday); }
+    > span.is-adjacent { opacity: .44; }
+    > span.is-today { background: var(--calendar-accent); color: var(--calendar-ink); font-weight: 700; }
+    > span.is-today.is-holiday { background: #ad354b; color: #fff; }
+  }
+
+  &__more { color: var(--workspace-muted); font-size: .67rem; line-height: 1.1; }
+
+  &__agenda {
+    margin-top: 6px;
+    padding-top: 14px;
+    border-top: 1px solid var(--workspace-border);
+
+    h2 { margin: 0 0 6px; font-size: .96rem; font-weight: 650; }
+    p { margin: 8px 0 0; color: var(--workspace-muted); font-size: .86rem; }
+    :is(small, .workspace-calendar__agenda-entry time) { color: var(--workspace-muted); font-size: .78rem; }
+    .workspace-home__rows { margin: 0; }
+    .workspace-calendar__agenda-entry {
+      position: relative;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 3px;
+      padding-inline-start: 13px;
+
+      &::before {
+        position: absolute;
+        inset: 8px auto 8px 3px;
+        width: 3px;
+        border-radius: 2px;
+        background: var(--entry-accent);
+        content: '';
+      }
+    }
+  }
+
+  &__agenda-create {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    margin-top: 6px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: v.$task-control-radius;
+    background: transparent;
+    color: var(--workspace-muted);
+    font: inherit;
+    font-size: .86rem;
+    cursor: pointer;
+
+    &:hover, &:focus-visible { background: var(--workspace-hover); color: var(--workspace-text); }
+    svg { width: 16px; height: 16px; }
+  }
+
+  &__context-menu.task-list-card__menu {
+    position: fixed;
+    right: auto;
+    z-index: 1201;
+    max-width: calc(100vw - 8px);
+  }
+
+  @container workspace-content (max-width: 850px) {
+    &__year { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
+  @container workspace-content (max-width: 620px) {
+    &__toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+    &__views { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  }
+
+  @container workspace-content (max-width: 460px) {
+    &__weekdays { gap: 2px; }
+    &__month { grid-auto-rows: 84px; }
+    &__day { gap: 2px; padding: 3px 2px; }
+    &__number { min-width: 19px; height: 19px; font-size: .75rem; }
+    &__event { padding-inline: 2px; font-size: .65rem; }
+    &__toolbar &__text-button { padding-inline: 7px; }
+    &__today-date { gap: 4px; font-size: .95rem; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &__day { transition: none; }
+  }
+}
+
+
+@keyframes calendar-page-in {
+  from { opacity: .6; transform: translateX(var(--calendar-page-offset)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.workspace-task-board-picker {
+  position: relative;
+
+  > .list-option-button {
+    white-space: nowrap;
+
+    > svg {
+      display: block;
+      width: v.$icon-size;
+      height: v.$icon-size;
+      flex: none;
+    }
+  }
+
+  &__panel.task-list-card__menu {
+    z-index: 45;
+    inset: calc(100% + 6px) auto auto 0;
+    width: min(250px, calc(100vw - 48px));
+    max-height: 230px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  &__panel .workspace-task-board-picker__inbox {
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--workspace-border);
+  }
+
+  &__board, &__lists > button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 31px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--workspace-text);
+    font: inherit;
+    font-size: .78rem;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover, &:focus-visible { background: var(--workspace-hover); }
+    > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    svg, .workspace-navigation__icon { width: 15px; height: 15px; flex: none; }
+  }
+
+  &__board[aria-expanded='true'] > span:last-child { transform: rotate(180deg); }
+
+  &__lists {
+    margin-inline-start: 14px;
+    padding-inline-start: 4px;
+    border-inline-start: 1px solid var(--workspace-border);
+
+    small { display: block; padding: 6px; color: var(--workspace-muted); }
+  }
+
+  &__panel button[aria-pressed='true'] {
+    background: var(--workspace-hover);
+    color: var(--space-mark, var(--workspace-text));
+  }
+
+  @media (max-width: 700px) {
+    &__panel.task-list-card__menu { inset-inline: auto 0; }
+  }
+}

@@ -28,7 +28,9 @@ const carouselDuration = 440;
 const listSlotKey = (id: number) => `list:${id}`;
 const noteSlotKey = (id: number) => `note:${id}`;
 
-export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, readOnly = false, children }: {
+export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, readOnly = false, focusRequest, onFocusRequestHandled, children }: {
+  focusRequest?: { listId: number; taskId: number } | null;
+  onFocusRequestHandled?: () => void;
   lists: List[]; notes?: Note[]; readOnly?: boolean;
   renderNote?: (note: Note, dragHandle?: DragHandle, isFullscreen?: boolean) => React.ReactNode;
   children: (list: List, dragHandle?: DragHandle, isFullscreen?: boolean) => React.ReactNode;
@@ -62,6 +64,7 @@ export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, re
   const mobileSliding = useRef(false);
   const focusReturn = useRef<HTMLElement | null>(null);
   const focusScrollTop = useRef(0);
+  const focusedTask = useRef<number | null>(null);
   const focusedIdRef = useRef(focusedId);
   focusedIdRef.current = focusedId;
   const orderedCards = workspaceCards(lists, notes, readOnly) as WorkspaceCard[];
@@ -445,7 +448,11 @@ export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, re
     const previouslyInert = shell?.inert ?? false;
     if (shell) shell.inert = true;
     const initialFocus = window.matchMedia('(max-width: 700px)').matches ? mobileCloseButton.current : closeButton.current;
-    (initialFocus || dialogRef.current)?.focus({ preventScroll: true });
+    const task = focusedTask.current === null ? null
+      : dialogRef.current?.querySelector<HTMLElement>(`[data-task-id="${focusedTask.current}"]`);
+    focusedTask.current = null;
+    (task || initialFocus || dialogRef.current)?.focus({ preventScroll: true });
+    task?.scrollIntoView({ block: 'center' });
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || (event.target as Element).closest?.('.list-delete-dialog')) return;
@@ -814,6 +821,17 @@ export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, re
     focusScrollTop.current = window.scrollY;
     setFocusedId(key);
   }
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const key = listSlotKey(focusRequest.listId);
+    const slot = slots.current.get(key);
+    if (slot) {
+      focusedTask.current = focusRequest.taskId;
+      openCard(key, slot);
+    }
+    onFocusRequestHandled?.();
+  }, [focusRequest, onFocusRequestHandled, readOnly]);
 
   return <>
     <p className="list-grid-announcement" role="status" aria-live="polite">{announcement}</p>

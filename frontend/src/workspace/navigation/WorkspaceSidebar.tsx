@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { BoardTypeIcon, FlagIcon, SettingsIcon, TimerIcon } from '../../ui/icons.tsx';
 import { SpaceIcon } from './SpaceIcon.tsx';
 import { boardSpaceKey, originalSpace, personalSpaceKey } from './personalSpaces.ts';
@@ -22,6 +22,7 @@ type Props = {
   filter: string;
   unreadCount: number;
   storage: WorkspaceStorage | null;
+  mobilePomodoro?: ReactNode;
   onClose: () => void;
   onNavigate: (filter: string) => void;
   onBoard: (id: number) => void;
@@ -39,7 +40,7 @@ type Props = {
 
 export function WorkspaceSidebar({
   board, boards, personalSpaces, spaceBoards, visibility, onBoardOrder, organizations, flags, filter, unreadCount, storage,
-  onClose, onNavigate, onBoard, onSpace, onCreateBoard, onBoardSettings, canManageBoard, onCreateSpace, onSpaceSettings, onRestoreSpace, onOpenArchive, onCreateFlag, onSettings,
+  mobilePomodoro, onClose, onNavigate, onBoard, onSpace, onCreateBoard, onBoardSettings, canManageBoard, onCreateSpace, onSpaceSettings, onRestoreSpace, onOpenArchive, onCreateFlag, onSettings,
 }: Props) {
   const menu = useRef<HTMLDetailsElement>(null);
   const menuTrigger = useRef<HTMLElement>(null);
@@ -203,6 +204,7 @@ export function WorkspaceSidebar({
               <SidebarIcon name={boardsPage.icon} />
               <span className="workspace-navigation__row-label">{boardsPage.label}</span>
             </button>}
+            {mobilePomodoro}
           </nav>
 
           {showBoards && <section className="workspace-navigation__section" aria-labelledby="boards-heading">

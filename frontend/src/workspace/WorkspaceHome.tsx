@@ -6,20 +6,10 @@ import { SidebarIcon } from './navigation/icons.tsx';
 import type { Board, HomeTask, List, WorkspaceHomeData } from './types.ts';
 import { HomeWidgetGrid, type HomeWidgetCards } from './widgets/HomeWidgetGrid.tsx';
 import type { HomeWidgetLayout } from './widgets/homeWidgetLayout.ts';
+import { federalHoliday, weekStart, weekdays } from './calendarDates.ts';
 
-const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const calendarDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' });
 const calendarWeekday = new Intl.DateTimeFormat('ru', { weekday: 'long' });
-// Fixed federal holidays under Article 112 of the Russian Labor Code.
-const federalHolidays = new Map([
-  ['01-07', 'Рождество Христово'],
-  ['02-23', 'День защитника Отечества'],
-  ['03-08', 'Международный женский день'],
-  ['05-01', 'Праздник Весны и Труда'],
-  ['05-09', 'День Победы'],
-  ['06-12', 'День России'],
-  ['11-04', 'День народного единства'],
-]);
 const calendarMonth = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric' });
 const shortDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' });
 const numberFormat = new Intl.NumberFormat('ru');
@@ -30,15 +20,6 @@ type CalendarPage = {
   events: Map<string, WorkspaceHomeData['events']>;
   selectedDay: string | null;
 };
-
-function federalHoliday(date: string) {
-  const day = date.slice(5);
-  return federalHolidays.get(day) ?? (day >= '01-01' && day <= '01-08' ? 'Новогодние каникулы' : undefined);
-}
-
-function weekStart(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - (date.getDay() + 6) % 7, 12);
-}
 
 function completeRecentTask(data: WorkspaceHomeData, taskId: number): WorkspaceHomeData {
   const task = data.recent_tasks.find(item => item.id === taskId);

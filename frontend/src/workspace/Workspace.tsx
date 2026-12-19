@@ -7,6 +7,8 @@ import { groupTasksByList, moveWorkspaceCardToSlot, workspaceCards } from './lis
 import { ListDatePicker } from './ListDatePicker.tsx';
 import { WorkspaceNoteCard } from './WorkspaceNoteCard.tsx';
 import { WorkspaceHome } from './WorkspaceHome.tsx';
+import { useMobileCalendar as useMobileWorkspace } from './MobileCalendarMonths.tsx';
+import { WorkspaceCalendar } from './WorkspaceCalendar.tsx';
 import { ConnectedHomeWidgets } from './widgets/ConnectedHomeWidgets.tsx';
 import { PomodoroBanner, PomodoroHeader } from './pomodoro/PomodoroControls.tsx';
 import { usePomodoro } from './pomodoro/usePomodoro.ts';
@@ -142,7 +144,7 @@ export function Workspace() {
     writeSidebarPreference(sidebarOrderKey, value);
     setSidebarOrder({ key: sidebarOrderKey, value });
   }
-  const isSpaceView = filter === 'important' || filter.startsWith('flag:');
+  const isSpaceView = filter === 'inbox' || filter === 'important' || filter.startsWith('flag:');
   const [spaceRevision, setSpaceRevision] = useState(0);
   const [spaceContent, setSpaceContent] = useState<{ key: string; lists: List[]; notes: Note[]; tasks: Task[] } | null>(null);
   const [spaceError, setSpaceError] = useState<{ key: string; message: string } | null>(null);
@@ -177,6 +179,8 @@ export function Workspace() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
   const boardGrid = useRef<HTMLElement>(null);
+  const mobileWorkspace = useMobileWorkspace();
+  const [fullscreenTask, setFullscreenTask] = useState<{ listId: number; taskId: number } | null>(null);
   const [calendarTaskId, setCalendarTaskId] = useState<number | null>(null);
   const [activeListId, setActiveListId] = useState<number | null>(null);
   const [name, setName] = useState('');
@@ -270,8 +274,18 @@ export function Workspace() {
         try {
           window.localStorage.setItem(lastBoardStorageKey, String(workspace.board!.id));
         } catch { /* Board selection remains active for this page. */ }
+        let restoredTheme = profileData.profile.preferred_theme || 'system';
+        let restoredView = 'all';
+        try {
+          const savedTheme = localStorage.getItem(`todo-inn-workspace-theme-${session.user.id}`);
+          if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') restoredTheme = savedTheme;
+          const savedView = localStorage.getItem(`todo-inn-workspace-view-${session.user.id}`);
+          if (savedView && (['all', 'board', 'boards', 'inbox', 'important', 'planned', 'activity', 'trash'].includes(savedView)
+            || workspace.flags.some((flag: Flag) => savedView === `flag:${flag.id}`))) restoredView = savedView;
+        } catch { /* Use the profile theme and default view. */ }
         setAccount(profileData.profile);
-        setThemePreference(profileData.profile.preferred_theme || 'system');
+        setThemePreference(restoredTheme);
+        setFilter(restoredView);
         setCsrfToken(session.csrf_token);
         sendAuthRequest('legacy_account_status', {}, session.csrf_token)
           .then((status) => setLegacyUpdateRequired(status.required === true))
@@ -350,6 +364,19 @@ export function Workspace() {
     setSearchQuery('');
   }
 
+  useEffect(() => {
+    if (!account) return;
+    try { localStorage.setItem(`todo-inn-workspace-view-${account.id}`, filter); }
+    catch { /* The current view still works without browser storage. */ }
+  }, [account?.id, filter]);
+
+  function changeWorkspaceTheme(value: string) {
+    setThemePreference(value);
+    if (!account) return;
+    try { localStorage.setItem(`todo-inn-workspace-theme-${account.id}`, value); }
+    catch { /* The selected theme remains active in this tab. */ }
+  }
+
   function updateFilter(value: string) {
     setFilter(value);
     setMobileMenuOpen(false);
@@ -409,12 +436,17 @@ export function Workspace() {
     if (source && account) trackCompletion(widgetsKey(account.id, boardSpaceKey(source)), taskId, completed);
   }
 
-  async function selectBoard(boardId: number, view: 'board' | 'all' = 'board', taskId: number | null = null, force = false) {
+  async function selectBoard(boardId: number, view: 'board' | 'all' = 'board', taskId: number | null = null, force = false, fullscreen = false) {
     const requestId = ++workspaceRequestId.current;
     activeBoardId.current = String(boardId);
+    function focusTask(boardTasks: Task[]) {
+      const task = fullscreen ? boardTasks.find(item => item.id === taskId) : undefined;
+      setFullscreenTask(task ? { listId: task.list_id, taskId: task.id } : null);
+      setCalendarTaskId(task ? null : taskId);
+    }
     if (!force && String(boardId) === String(board!.id)) {
       setFilter(view);
-      setCalendarTaskId(taskId);
+      focusTask(tasks);
       return;
     }
     try {
@@ -434,7 +466,7 @@ export function Workspace() {
       setNotes(workspace.notes || []);
       setTasks(workspace.tasks || []);
       setFilter(view);
-      setCalendarTaskId(taskId);
+      focusTask(workspace.tasks ?? []);
       setActiveListId(null);
     } catch (error) {
       if (requestId === workspaceRequestId.current) {
@@ -958,7 +990,7 @@ export function Workspace() {
         return;
       }
       setAccount(profile);
-      setThemePreference(profile.preferred_theme || 'system');
+      if (profile.preferred_theme !== account?.preferred_theme) changeWorkspaceTheme(profile.preferred_theme || 'system');
       setProfileDraft({
         ...profile,
         email: profile.email || '',
@@ -995,6 +1027,7 @@ export function Workspace() {
     <button className={`sidebar-toggle ${sidebarCollapsed ? 'is-collapsed' : 'is-expanded'}`} type="button" aria-label={sidebarCollapsed ? 'Показать боковую панель' : 'Скрыть боковую панель'} aria-controls="workspace-sidebar" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? 'Показать боковую панель' : 'Скрыть боковую панель'} onClick={() => setSidebarCollapsed((current) => !current)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M14 9l-3 3 3 3" /></svg></button>
   );
   const showHome = filter === 'all' && !searchQuery;
+  const showCalendar = filter === 'planned' && !searchQuery.trim();
   const showBoardsPage = filter === 'boards' && !searchQuery;
   const spaceKeyForBoard = boardSpaceKey(board);
   const spaceBoards = sortSidebarItems(boards.filter(item => boardSpaceKey(item) === spaceKeyForBoard), sidebarOrder.boards ?? []);
@@ -1143,6 +1176,7 @@ export function Workspace() {
         <WorkspaceSidebar board={board} boards={boards} personalSpaces={personalSpaces} spaceBoards={spaceBoards} organizations={corporateAccounts} flags={spaceFlags} filter={filter}
           visibility={sidebarVisibility} onBoardOrder={order => saveSidebarOrder('boards', order)}
           unreadCount={unreadCount} storage={storage}
+          mobilePomodoro={mobileWorkspace && mobileMenuOpen ? <PomodoroHeader timer={pomodoro} inSidebar /> : undefined}
           onClose={() => setMobileMenuOpen(false)}
           onNavigate={openSidebarPage}
           onBoard={openSidebarBoard}
@@ -1188,12 +1222,12 @@ export function Workspace() {
         </div>
 
         <div className="workspace-header__search">
-          <PomodoroHeader timer={pomodoro} />
+          {!mobileWorkspace && <PomodoroHeader timer={pomodoro} />}
           <WorkspaceSearch query={searchInput} onQuery={setSearchInput} onSubmit={setSearchQuery} entries={navigationSuggestions} />
         </div>
 
         <div className="workspace-header__right">
-          <ThemeSwitch theme={theme} onChange={() => setThemePreference(theme === 'dark' ? 'light' : 'dark')} />
+          <ThemeSwitch theme={theme} onChange={() => changeWorkspaceTheme(theme === 'dark' ? 'light' : 'dark')} />
           <div className="workspace-header__notifications"><NotificationsMenu notifications={notifications} unreadCount={unreadCount} onRead={markNotificationRead} busyId={notificationBusyId} error={notificationError} /></div>
 
           <details className="profile-menu">
@@ -1223,7 +1257,7 @@ export function Workspace() {
       </aside>}
       {mobileMenuOpen && <button className="mobile-menu-backdrop" type="button" aria-label="Закрыть боковую панель" onClick={() => setMobileMenuOpen(false)} />}
 
-        <main className={`workspace-main${showHome ? ' workspace-main--home' : ''}`} aria-label="Рабочая область" inert={Boolean(frozenSpace) && !showHome}>
+        <main className={`workspace-main${showHome || showCalendar ? ' workspace-main--home' : ''}${showCalendar ? ' workspace-main--calendar' : ''}`} aria-label="Рабочая область" inert={Boolean(frozenSpace) && !showHome}>
           {workspaceNotice && <p className="workspace-notice" role="status">{workspaceNotice}</p>}
           {showHome ? (
             <ConnectedHomeWidgets key={activeWidgetsKey} storageKey={activeWidgetsKey!} pomodoro={pomodoro} board={board!} boards={boards}
@@ -1244,8 +1278,15 @@ export function Workspace() {
           ) : !searchQuery.trim() && filter === 'trash' ? (
             <WorkspaceTrash key={board.id} boardId={board.id} csrfToken={csrfToken} theme={theme}
               onCleared={() => { void refreshBoardData(board.id).catch(() => {}); }} />
-          ) : !searchQuery.trim() && ['inbox', 'planned', 'activity'].includes(filter)
+          ) : showCalendar ? (
+            <WorkspaceCalendar key={board.id} boardId={board.id} boards={spaceBoards} lists={lists} flags={flags} csrfToken={csrfToken}
+              onOpenTask={(id, taskId) => { setWorkspaceNotice(''); void selectBoard(id, 'board', taskId, false, true); }}
+              onFlagCreated={addCreatedFlag} onTaskCreated={id => void refreshBoardData(id)} />
+          ) : !searchQuery.trim() && filter === 'activity'
             ? <div className="workspace-placeholder" role="status">Эта функция пока в разработке</div> : <>
+          {!searchQuery.trim() && filter === 'inbox' && <header className="workspace-page-heading">
+            <h1 className="workspace-page-heading__title">Входящие</h1>
+          </header>}
           {!searchQuery.trim() && !isSpaceView && <section className="list-creator" aria-label="Создать список или заметку">
             <div className="list-creator__mode-row">
               <button className="list-option-button list-creator__mode-toggle" type="button" aria-label={creationMode === 'note' ? uiText.creator.switchToList : uiText.creator.switchToNote} title={creationMode === 'note' ? uiText.creator.switchToList : uiText.creator.switchToNote} aria-pressed={creationMode === 'note'} disabled={saving || noteSaving} onClick={toggleCreationMode}><span className="list-creator__mode-icon is-note" aria-hidden="true"><NoteIcon /></span><span className="list-creator__mode-icon is-list" aria-hidden="true"><ListIcon /></span></button>
@@ -1333,7 +1374,8 @@ export function Workspace() {
                 <p className="workspace-search-result__board">{result.board_name}</p>
                 <ListCard list={result} tasks={result.tasks} flags={result.flags} boards={spaceBoards} csrfToken={csrfToken} archived={isArchivedBoard(result.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(result.board_id, id, completed)} onChange={() => refreshSearchResults().catch((error) => setSearchError((error as Error).message))} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} onMove={moveListToBoard} />
               </div>)}
-            </div> : <ListGrid key={`${board!.id}:${filter}`} lists={visibleLists} notes={visibleNotes} renderNote={(note, dragHandle, isFullscreen = false) => <WorkspaceNoteCard note={note} flags={flags} boards={spaceBoards} onSave={saveNote} onTogglePin={toggleNotePinned} onMove={moveNoteToBoard} onDuplicate={duplicateNote} onDelete={deleteNote} onDrag={dragHandle} isFullscreen={isFullscreen} />} onSwap={isSpaceView ? undefined : reorderWorkspaceCards} onMoveTask={isSpaceView ? undefined : moveTask}>
+            </div> : <ListGrid key={`${board!.id}:${filter}`} lists={visibleLists} notes={visibleNotes} focusRequest={filter === 'board' ? fullscreenTask : null}
+              onFocusRequestHandled={() => setFullscreenTask(null)} renderNote={(note, dragHandle, isFullscreen = false) => <WorkspaceNoteCard note={note} flags={flags} boards={spaceBoards} onSave={saveNote} onTogglePin={toggleNotePinned} onMove={moveNoteToBoard} onDuplicate={duplicateNote} onDelete={deleteNote} onDrag={dragHandle} isFullscreen={isFullscreen} />} onSwap={isSpaceView ? undefined : reorderWorkspaceCards} onMoveTask={isSpaceView ? undefined : moveTask}>
               {(list, dragHandle, isFullscreen = false) => <ListCard list={list} flags={flags} boards={spaceBoards} tasks={tasksByList.get(list.id) || []} csrfToken={csrfToken} archived={isArchivedBoard(list.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(list.board_id, id, completed)} onChange={() => refreshBoardData(list.board_id)} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} onMove={moveListToBoard} dragHandle={dragHandle} isFullscreen={isFullscreen} />}
             </ListGrid>}
           </section>

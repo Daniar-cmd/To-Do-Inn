@@ -30,7 +30,7 @@ internal static partial class WorkspaceReadEndpoint
 
     internal static async Task<IResult> ReadForUser(long userId, long? passwordVersion, long? boardId, string search,
         IConfiguration configuration, ILoggerFactory loggerFactory, CancellationToken cancellation,
-        bool spaceView = false, long? flagId = null, (DateOnly Month, DateOnly CurrentWeek)? home = null, bool trash = false)
+        bool spaceView = false, long? flagId = null, (DateOnly Month, DateOnly CurrentWeek)? home = null, bool trash = false, bool inbox = false)
     {
         var invalidSearch = search.EnumerateRunes().Count() > 120
             || search.Any(character => character < ' ' || character == '\u007f');
@@ -60,7 +60,12 @@ internal static partial class WorkspaceReadEndpoint
                 else
                     command.Parameters.Add("board_id", NpgsqlDbType.Bigint).Value = (object?)boardId ?? DBNull.Value;
                 if (spaceView)
+                {
                     command.Parameters.Add("flag_id", NpgsqlDbType.Bigint).Value = (object?)flagId ?? DBNull.Value;
+                    command.Parameters.AddWithValue("inbox", inbox);
+                    command.Parameters.AddWithValue("inbox_name", WorkspaceInbox.ListName);
+                    command.Parameters.AddWithValue("calendar_inbox_description", WorkspaceInbox.CalendarListDescription);
+                }
             }
 
             if (home is { } calendar)
@@ -246,10 +251,10 @@ internal static partial class WorkspaceReadEndpoint
                 AND s.personal_space_id IS NOT DISTINCT FROM b.personal_space_id
         ), matched_lists AS (
             SELECT l.* FROM list_rows l JOIN space_boards b ON b.id = l.board_id
-            WHERE CASE WHEN @flag_id IS NULL THEN l.is_important ELSE l.flag_id = @flag_id END
+            WHERE CASE WHEN @inbox THEN l.name = @inbox_name OR l.description = @calendar_inbox_description WHEN @flag_id IS NULL THEN l.is_important ELSE l.flag_id = @flag_id END
         ), matched_tasks AS (
             SELECT t.* FROM task_rows t JOIN space_boards b ON b.id = t.board_id
-            WHERE CASE WHEN @flag_id IS NULL THEN t.is_important ELSE t.flag_id = @flag_id END
+            WHERE NOT @inbox AND CASE WHEN @flag_id IS NULL THEN t.is_important ELSE t.flag_id = @flag_id END
         ), workspace_result AS (
             SELECT jsonb_build_object('success', true, 'data', jsonb_build_object(
                 'lists', COALESCE((SELECT jsonb_agg(l.payload ORDER BY l.is_pinned DESC, l.created_at DESC, l.id DESC)
@@ -260,7 +265,7 @@ internal static partial class WorkspaceReadEndpoint
                         OR t.id IN (SELECT id FROM matched_tasks)), '[]'::jsonb),
                 'notes', COALESCE((SELECT jsonb_agg(n.payload ORDER BY n.is_pinned DESC, n.created_at DESC, n.id DESC)
                     FROM note_rows n JOIN space_boards b ON b.id = n.board_id
-                    WHERE CASE WHEN @flag_id IS NULL THEN n.is_important ELSE n.flag_id = @flag_id END), '[]'::jsonb)
+                    WHERE NOT @inbox AND CASE WHEN @flag_id IS NULL THEN n.is_important ELSE n.flag_id = @flag_id END), '[]'::jsonb)
             ))::text AS payload WHERE EXISTS (SELECT 1 FROM selected)
         )
         """;

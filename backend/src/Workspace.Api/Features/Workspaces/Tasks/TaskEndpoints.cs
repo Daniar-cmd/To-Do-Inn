@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Npgsql;
@@ -94,6 +95,11 @@ public static class TaskEndpoints
         long taskId;
         bool completed = false;
         string? title = null;
+        string? description = null;
+        DateOnly? calendarDate = null;
+        bool calendarDeadline = false;
+        bool replaceTime = false;
+        TimeOnly? scheduledTime = null;
         try
         {
             using var document = supplied is null
@@ -118,6 +124,32 @@ public static class TaskEndpoints
                 title = value.GetString()!.Trim(' ', '\n', '\r', '\t', '\v', '\0');
                 if (title.Length == 0 || title.EnumerateRunes().Count() > 240)
                     return Error(422, "Название задачи должно содержать от 1 до 240 символов.");
+                if (input.TryGetProperty("description", out var annotation))
+                {
+                    if (annotation.ValueKind != JsonValueKind.String || annotation.GetString()!.EnumerateRunes().Count() > 2000)
+                        return Error(422, "Аннотация должна содержать не более 2000 символов.");
+                    description = annotation.GetString()!.Trim();
+                }
+                if (input.TryGetProperty("calendar_date", out var date))
+                {
+                    if (date.ValueKind != JsonValueKind.String || !CreateTaskEndpoint.TryCurrentDate(date.GetString()!, out var parsed)
+                        || !input.TryGetProperty("calendar_deadline", out var deadline)
+                        || deadline.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        return Error(422, "Выберите корректную дату, не раньше сегодняшнего дня.");
+                    calendarDate = parsed;
+                    calendarDeadline = deadline.GetBoolean();
+                }
+                if (input.TryGetProperty("scheduled_time", out var time))
+                {
+                    replaceTime = true;
+                    if (time.ValueKind != JsonValueKind.Null)
+                    {
+                        if (time.ValueKind != JsonValueKind.String
+                            || !TimeOnly.TryParseExact(time.GetString(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTime))
+                            return Error(422, "Укажите корректное время задачи.");
+                        scheduledTime = parsedTime;
+                    }
+                }
             }
         }
         catch (Exception exception) when (exception is JsonException || supplied is not null && exception is InvalidOperationException)
@@ -157,15 +189,33 @@ public static class TaskEndpoints
             }
             var updateSql = expectedAction == "toggle_task"
                 ? "UPDATE tasks SET is_completed = @completed WHERE id = @task_id"
-                : "UPDATE tasks SET title = @title WHERE id = @task_id";
+                : """
+                  UPDATE tasks
+                  SET title = @title,
+                      description = COALESCE(@description, description),
+                      due_date = CASE WHEN NOT @calendar_deadline THEN COALESCE(@calendar_date, due_date) ELSE due_date END,
+                      deadline = CASE WHEN @calendar_deadline THEN COALESCE(@calendar_date, deadline) ELSE deadline END,
+                      scheduled_time = CASE WHEN @replace_time THEN @scheduled_time ELSE scheduled_time END
+                  WHERE id = @task_id
+                    AND (@scheduled_time IS NULL OR NULLIF(location, '') IS NOT NULL)
+                    AND (@calendar_date IS NULL OR CASE WHEN @calendar_deadline THEN deadline IS NOT NULL ELSE due_date IS NOT NULL END)
+                  """;
             await using (var update = new NpgsqlCommand(updateSql, connection, transaction))
             {
                 if (expectedAction == "toggle_task")
                     update.Parameters.Add("completed", NpgsqlDbType.Boolean).Value = completed;
                 else
+                {
                     update.Parameters.Add("title", NpgsqlDbType.Varchar).Value = title!;
+                    update.Parameters.Add("description", NpgsqlDbType.Text).Value = (object?)description ?? DBNull.Value;
+                    update.Parameters.Add("calendar_date", NpgsqlDbType.Date).Value = (object?)calendarDate ?? DBNull.Value;
+                    update.Parameters.Add("calendar_deadline", NpgsqlDbType.Boolean).Value = calendarDeadline;
+                    update.Parameters.Add("replace_time", NpgsqlDbType.Boolean).Value = replaceTime;
+                    update.Parameters.Add("scheduled_time", NpgsqlDbType.Time).Value = (object?)scheduledTime ?? DBNull.Value;
+                }
                 update.Parameters.Add("task_id", NpgsqlDbType.Bigint).Value = taskId;
-                await update.ExecuteNonQueryAsync(context.RequestAborted);
+                if (await update.ExecuteNonQueryAsync(context.RequestAborted) == 0)
+                    return Error(409, "Параметры задачи изменились. Обновите календарь и попробуйте снова.");
             }
             await transaction.CommitAsync(context.RequestAborted);
             return Results.Json(new { success = true, data = new { updated = true } });
