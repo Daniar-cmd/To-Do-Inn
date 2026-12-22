@@ -1,3 +1,4 @@
+import { PencilIcon } from '../ui/icons.tsx';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { SidebarIcon } from './navigation/icons.tsx';
 import type { Board } from './types.ts';
@@ -101,7 +102,7 @@ export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, lock
     <button className="task-list-card__edit-button" type="button" aria-label={`Действия ${kind}`} title={`Действия ${kind}`}
       aria-haspopup="menu" aria-expanded={open} disabled={disabled}
       onClick={() => { setPosition(null); setMoveOpen(false); setMoveUp(false); setShifted(false); setOpen(value => !value); }}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
+      <PencilIcon />
     </button>
     {open && <div className={`task-list-card__menu${position ? ' is-context' : ''}${shifted && !position ? ' is-shifted' : ''}`} role="group" aria-label={`Действия ${kind}`} style={menuStyle}>
       <button type="button" onClick={() => { setOpen(false); onSettings(); }}><SidebarIcon name="settings" />Настройки</button>

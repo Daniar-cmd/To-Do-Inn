@@ -97,9 +97,13 @@ public static class TaskEndpoints
         string? title = null;
         string? description = null;
         DateOnly? calendarDate = null;
+        DateOnly? weekSource = null;
         bool calendarDeadline = false;
         bool replaceTime = false;
         TimeOnly? scheduledTime = null;
+        bool replaceDuration = false;
+        int? duration = null;
+        TaskEditProperties? properties = null;
         try
         {
             using var document = supplied is null
@@ -130,9 +134,21 @@ public static class TaskEndpoints
                         return Error(422, "Аннотация должна содержать не более 2000 символов.");
                     description = annotation.GetString()!.Trim();
                 }
+                if (input.TryGetProperty("calendar_week_source", out var source))
+                {
+                    if (source.ValueKind != JsonValueKind.String
+                        || !DateOnly.TryParseExact(source.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var original)
+                        || !input.TryGetProperty("calendar_date", out _))
+                        return Error(422, "Некорректная исходная дата.");
+                    weekSource = original;
+                }
                 if (input.TryGetProperty("calendar_date", out var date))
                 {
-                    if (date.ValueKind != JsonValueKind.String || !CreateTaskEndpoint.TryCurrentDate(date.GetString()!, out var parsed)
+                    DateOnly parsed;
+                    if (date.ValueKind != JsonValueKind.String || !(weekSource is { } start
+                        ? DateOnly.TryParseExact(date.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed)
+                            && parsed.Year >= 1000 && parsed.DayNumber / 7 == start.DayNumber / 7
+                        : CreateTaskEndpoint.TryCurrentDate(date.GetString()!, out parsed))
                         || !input.TryGetProperty("calendar_deadline", out var deadline)
                         || deadline.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                         return Error(422, "Выберите корректную дату, не раньше сегодняшнего дня.");
@@ -149,6 +165,17 @@ public static class TaskEndpoints
                             return Error(422, "Укажите корректное время задачи.");
                         scheduledTime = parsedTime;
                     }
+                }
+                if (!TaskSchedule.TryDuration(input, out replaceDuration, out duration)
+                    || duration is not null && replaceTime && scheduledTime is null)
+                    return Error(422, "Укажите время начала и продолжительность от 1 до 1440 минут.");
+                if (input.TryGetProperty("edit_properties", out var edit) && edit.ValueKind == JsonValueKind.True)
+                {
+                    if (calendarDate is not null || !replaceTime || !replaceDuration
+                        || !TaskEditProperties.TryRead(input, out properties)
+                        || scheduledTime is not null && properties.Date is null && properties.Location is null
+                        || duration is not null && properties.Date is null)
+                        return Error(422, "Проверьте параметры задачи.");
                 }
             }
         }
@@ -168,7 +195,7 @@ public static class TaskEndpoints
             if (!await TaskEndpoints.CheckWriter(context, connection, transaction))
                 return Error(401, "Требуется войти в аккаунт.");
             const string findTask = """
-                SELECT tasks.id FROM tasks
+                SELECT boards.id FROM tasks
                 JOIN task_lists AS lists ON lists.id = tasks.list_id AND lists.user_id = tasks.user_id
                 JOIN active_workspace_boards boards ON boards.id = lists.board_id AND boards.user_id = tasks.user_id
                 WHERE tasks.id = @task_id AND (
@@ -180,24 +207,36 @@ public static class TaskEndpoints
                     )
                 ) FOR UPDATE OF tasks
                 """;
+            long boardId;
             await using (var find = new NpgsqlCommand(findTask, connection, transaction))
             {
                 find.Parameters.Add("task_id", NpgsqlDbType.Bigint).Value = taskId;
                 find.Parameters.Add("user_id", NpgsqlDbType.Bigint).Value = userId;
-                if (await find.ExecuteScalarAsync(context.RequestAborted) is null)
+                if (await find.ExecuteScalarAsync(context.RequestAborted) is not long id)
                     return Error(404, "Задача не найдена.");
+                boardId = id;
             }
+            if (properties is not null)
+                return await properties.Save(transaction, boardId, taskId, title!, description, scheduledTime, duration, context.RequestAborted);
+
             var updateSql = expectedAction == "toggle_task"
                 ? "UPDATE tasks SET is_completed = @completed WHERE id = @task_id"
                 : """
                   UPDATE tasks
-                  SET title = @title,
+                  SET title = CASE WHEN @week_source IS NULL THEN @title ELSE title END,
                       description = COALESCE(@description, description),
                       due_date = CASE WHEN NOT @calendar_deadline THEN COALESCE(@calendar_date, due_date) ELSE due_date END,
                       deadline = CASE WHEN @calendar_deadline THEN COALESCE(@calendar_date, deadline) ELSE deadline END,
-                      scheduled_time = CASE WHEN @replace_time THEN @scheduled_time ELSE scheduled_time END
+                      scheduled_time = CASE WHEN @replace_time THEN @scheduled_time ELSE scheduled_time END,
+                      duration_minutes = CASE
+                          WHEN @replace_time AND @scheduled_time IS NULL THEN NULL
+                          WHEN @replace_duration THEN @duration
+                          ELSE duration_minutes END
                   WHERE id = @task_id
-                    AND (@scheduled_time IS NULL OR NULLIF(location, '') IS NOT NULL)
+                    AND (@scheduled_time IS NULL OR due_date IS NOT NULL OR deadline IS NOT NULL OR NULLIF(location, '') IS NOT NULL)
+                    AND (@duration IS NULL OR (due_date IS NOT NULL OR deadline IS NOT NULL)
+                         AND (CASE WHEN @replace_time THEN @scheduled_time ELSE scheduled_time END) IS NOT NULL)
+                    AND (@week_source IS NULL OR @week_source = CASE WHEN @calendar_deadline THEN deadline ELSE due_date END)
                     AND (@calendar_date IS NULL OR CASE WHEN @calendar_deadline THEN deadline IS NOT NULL ELSE due_date IS NOT NULL END)
                   """;
             await using (var update = new NpgsqlCommand(updateSql, connection, transaction))
@@ -208,10 +247,13 @@ public static class TaskEndpoints
                 {
                     update.Parameters.Add("title", NpgsqlDbType.Varchar).Value = title!;
                     update.Parameters.Add("description", NpgsqlDbType.Text).Value = (object?)description ?? DBNull.Value;
+                    update.Parameters.Add("week_source", NpgsqlDbType.Date).Value = (object?)weekSource ?? DBNull.Value;
                     update.Parameters.Add("calendar_date", NpgsqlDbType.Date).Value = (object?)calendarDate ?? DBNull.Value;
                     update.Parameters.Add("calendar_deadline", NpgsqlDbType.Boolean).Value = calendarDeadline;
                     update.Parameters.Add("replace_time", NpgsqlDbType.Boolean).Value = replaceTime;
                     update.Parameters.Add("scheduled_time", NpgsqlDbType.Time).Value = (object?)scheduledTime ?? DBNull.Value;
+                    update.Parameters.Add("replace_duration", NpgsqlDbType.Boolean).Value = replaceDuration;
+                    update.Parameters.Add("duration", NpgsqlDbType.Integer).Value = (object?)duration ?? DBNull.Value;
                 }
                 update.Parameters.Add("task_id", NpgsqlDbType.Bigint).Value = taskId;
                 if (await update.ExecuteNonQueryAsync(context.RequestAborted) == 0)

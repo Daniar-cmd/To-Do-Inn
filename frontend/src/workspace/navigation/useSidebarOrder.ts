@@ -5,6 +5,8 @@ const moveTolerance = 8;
 const edgeSize = 28;
 const settleMs = 180;
 const touchHoldMs = 360;
+const entrySelector = '[data-board-entry], [data-sidebar-order-entry]';
+const entryId = (entry: HTMLElement) => entry.dataset.sidebarOrderEntry ?? entry.dataset.boardEntry;
 
 type Gesture = {
   pointerId: number;
@@ -37,8 +39,8 @@ export function useSidebarOrder(onChange: (order: string[]) => void, scope: stri
     const before = previousPositions.current;
     previousPositions.current = null;
     if (!before || !group.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    for (const entry of group.current.querySelectorAll<HTMLElement>('[data-board-entry]')) {
-      const id = entry.dataset.boardEntry;
+    for (const entry of group.current.querySelectorAll<HTMLElement>(entrySelector)) {
+      const id = entryId(entry);
       if (!id || id === gesture.current?.id || !before.has(id)) continue;
       entry.getAnimations().forEach(animation => animation.cancel());
       const distance = before.get(id)! - entry.getBoundingClientRect().top;
@@ -52,22 +54,25 @@ export function useSidebarOrder(onChange: (order: string[]) => void, scope: stri
   useEffect(() => {
     const element = group.current;
     if (!element) return;
-    const region = element.closest<HTMLElement>('.workspace-navigation__scroll');
+    const region = element.closest<HTMLElement>('.workspace-navigation__scroll, .workspace-sidebar-settings');
     let scrollFrame = 0;
     let settleTimer = 0;
     let settleOverlay: HTMLDivElement | null = null;
 
     function rememberPositions() {
-      previousPositions.current = new Map(Array.from(element!.querySelectorAll<HTMLElement>('[data-board-entry]'))
-        .map(entry => [entry.dataset.boardEntry!, entry.getBoundingClientRect().top]));
+      previousPositions.current = new Map(Array.from(element!.querySelectorAll<HTMLElement>(entrySelector))
+        .map(entry => [entryId(entry)!, entry.getBoundingClientRect().top]));
     }
 
     function createOverlay(current: Gesture, row: HTMLElement) {
-      const bounds = row.getBoundingClientRect();
+      const source = row.closest<HTMLElement>('[data-sidebar-order-entry]') ?? row;
+      const dialog = row.closest<HTMLDialogElement>('dialog');
+      const bounds = source.getBoundingClientRect();
       const sidebar = row.closest<HTMLElement>('.workspace-navigation');
       const overlay = document.createElement('div');
-      const copy = row.cloneNode(true) as HTMLButtonElement;
-      overlay.className = 'workspace-navigation workspace-navigation__drag-preview';
+      const copy = source.cloneNode(true) as HTMLElement;
+      overlay.className = dialog ? 'workspace-sidebar-settings__drag-preview workspace-navigation__drag-preview'
+        : 'workspace-navigation workspace-navigation__drag-preview';
       overlay.setAttribute('aria-hidden', 'true');
       overlay.inert = true;
       overlay.style.left = `${bounds.left}px`;
@@ -86,7 +91,7 @@ export function useSidebarOrder(onChange: (order: string[]) => void, scope: stri
       copy.removeAttribute('aria-current');
       copy.tabIndex = -1;
       overlay.append(copy);
-      document.body.append(overlay);
+      (dialog ?? document.body).append(overlay);
       current.origin = bounds;
       current.overlay = overlay;
     }
@@ -102,7 +107,7 @@ export function useSidebarOrder(onChange: (order: string[]) => void, scope: stri
       rows.forEach((row, index) => {
         if (row.dataset.orderId === current.id) return;
         const entry = row.parentElement as HTMLElement;
-        const rect = entry.getBoundingClientRect();
+        const rect = (row.closest<HTMLElement>('[data-sidebar-order-entry]') ?? entry).getBoundingClientRect();
         const transform = getComputedStyle(entry).transform;
         const animatedOffset = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
         const middle = rect.top - animatedOffset + rect.height / 2;
@@ -154,8 +159,9 @@ export function useSidebarOrder(onChange: (order: string[]) => void, scope: stri
       if (!current.started) return;
       suppressClickUntil.current = Date.now() + 500;
       rememberPositions();
+      const handle = element!.querySelector<HTMLElement>(`[data-order-id="${current.id}"]`);
       const destination = commit
-        ? element!.querySelector<HTMLElement>(`[data-order-id="${current.id}"]`)?.getBoundingClientRect()
+        ? (handle?.closest<HTMLElement>('[data-sidebar-order-entry]') ?? handle)?.getBoundingClientRect()
         : current.origin;
       if (current.overlay) {
         const overlay = current.overlay;

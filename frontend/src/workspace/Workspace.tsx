@@ -23,7 +23,7 @@ import { SidebarIcon } from './navigation/icons.tsx';
 import { SidebarSettingsDialog } from './navigation/SidebarSettingsDialog.tsx';
 import { WorkspaceBoards } from './navigation/WorkspaceBoards.tsx';
 import { WorkspaceSearch, type NavigationSuggestion } from './navigation/WorkspaceSearch.tsx';
-import { boardsPage, sidebarPages, readSidebarPreference, sortSidebarItems, writeSidebarPreference, type SidebarVisibility } from './navigation/sidebarSettings.ts';
+import { boardsPage, sidebarPages, readSidebarPreference, sortSidebarItems, writeSidebarPreference, type SidebarLayout, type SidebarVisibility } from './navigation/sidebarSettings.ts';
 import { WorkspaceTrash } from './navigation/WorkspaceTrash.tsx';
 import { WorkspaceNoteCreator } from './WorkspaceNoteCreator.tsx';
 import { UserIcon, PlusIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, NoteIcon, ListIcon, MoonIcon, SunIcon } from '../ui/icons.tsx';
@@ -130,8 +130,12 @@ export function Workspace() {
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
   const [aboutLinkOpen, setAboutLinkOpen] = useState(false);
   const sidebarVisibilityKey = account ? `todo-inn-sidebar-visibility-${account.id}` : null;
+  const sidebarLayoutKey = account ? `todo-inn-sidebar-layout-${account.id}` : null;
   const sidebarOrderKey = account && board ? `todo-inn-sidebar-order-${account.id}-${boardSpaceKey(board)}` : null;
   const savedSidebarVisibility = useMemo(() => sidebarVisibilityKey ? readSidebarPreference<SidebarVisibility>(sidebarVisibilityKey, {}) : {}, [sidebarVisibilityKey]);
+  const savedSidebarLayout = useMemo(() => sidebarLayoutKey ? readSidebarPreference<SidebarLayout>(sidebarLayoutKey, {}) : {}, [sidebarLayoutKey]);
+  const [sidebarLayoutOverride, setSidebarLayout] = useState<{ key: string; value: SidebarLayout }>();
+  const sidebarLayout = sidebarLayoutOverride?.key === sidebarLayoutKey ? sidebarLayoutOverride.value : savedSidebarLayout;
   const savedSidebarOrder = useMemo(() => sidebarOrderKey ? readSidebarPreference<Partial<Record<'boards' | 'flags', string[]>>>(sidebarOrderKey, {}) : {}, [sidebarOrderKey]);
   const [sidebarVisibilityOverride, setSidebarVisibility] = useState<{ key: string; value: SidebarVisibility }>();
   const [sidebarOrderOverride, setSidebarOrder] = useState<{ key: string; value: typeof savedSidebarOrder }>();
@@ -1174,7 +1178,7 @@ export function Workspace() {
     <div className={`workspace-shell${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}${mobileMenuOpen ? ' is-mobile-menu-open' : ''}${registrationArrival ? ' is-registration-arrival' : ''}`} data-theme={theme} data-space-accent={spaceAccent === 'monochrome' ? 'monochrome' : spaceAccent ? 'color' : undefined} style={accentStyle}>
       <div className="workspace-layout">
         <WorkspaceSidebar board={board} boards={boards} personalSpaces={personalSpaces} spaceBoards={spaceBoards} organizations={corporateAccounts} flags={spaceFlags} filter={filter}
-          visibility={sidebarVisibility} onBoardOrder={order => saveSidebarOrder('boards', order)}
+          visibility={sidebarVisibility} layout={sidebarLayout} onBoardOrder={order => saveSidebarOrder('boards', order)}
           unreadCount={unreadCount} storage={storage}
           mobilePomodoro={mobileWorkspace && mobileMenuOpen ? <PomodoroHeader timer={pomodoro} inSidebar /> : undefined}
           onClose={() => setMobileMenuOpen(false)}
@@ -1206,8 +1210,12 @@ export function Workspace() {
             <SpaceUndoToast key={space.id + ':' + space.delete_at} space={space}
               onUndo={() => undoSpaceDeletion(space.id)} onDismiss={() => setDismissedUndos(items => [...items, space.delete_at])} />)}
         </div>}
-        {sidebarSettingsOpen && !frozenSpace && <SidebarSettingsDialog visibility={sidebarVisibility}
-          onClose={() => setSidebarSettingsOpen(false)} onSave={value => {
+        {sidebarSettingsOpen && !frozenSpace && <SidebarSettingsDialog visibility={sidebarVisibility} layout={sidebarLayout}
+          onClose={() => setSidebarSettingsOpen(false)} onSave={(value, layout) => {
+            if (!frozenSpace && sidebarLayoutKey) {
+              writeSidebarPreference(sidebarLayoutKey, layout);
+              setSidebarLayout({ key: sidebarLayoutKey, value: layout });
+            }
             if (!frozenSpace && sidebarVisibilityKey) {
               writeSidebarPreference(sidebarVisibilityKey, value);
               setSidebarVisibility({ key: sidebarVisibilityKey, value });

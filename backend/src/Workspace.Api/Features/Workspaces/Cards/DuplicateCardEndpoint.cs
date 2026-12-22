@@ -153,10 +153,10 @@ internal static partial class DuplicateCardEndpoint
             SELECT * FROM unnest(@old_series::uuid[], @new_series::uuid[]) AS ids(old_id, new_id)
         )
         INSERT INTO tasks (list_id, user_id, title, sort_order, is_completed, created_at, board_id,
-            description, is_important, flag_id, due_date, location, scheduled_time, is_urgent,
+            description, is_important, flag_id, due_date, location, scheduled_time, duration_minutes, is_urgent,
             deadline, urgency, repeat_interval, repeat_series_id, repeat_anchor_date, repeat_sequence)
         SELECT @list, t.user_id, t.title, t.sort_order, t.is_completed, t.created_at, t.board_id,
-            t.description, t.is_important, t.flag_id, t.due_date, t.location, t.scheduled_time, t.is_urgent,
+            t.description, t.is_important, t.flag_id, t.due_date, t.location, t.scheduled_time, t.duration_minutes, t.is_urgent,
             t.deadline, t.urgency, t.repeat_interval, series.new_id, t.repeat_anchor_date, t.repeat_sequence
         FROM tasks t LEFT JOIN series_map series ON series.old_id = t.repeat_series_id
         WHERE t.list_id = @source

@@ -13,7 +13,7 @@ internal static class WorkspaceStorage
             FROM task_lists l WHERE l.user_id = @user_id
             UNION ALL
             SELECT pg_column_size(ROW(t.id, t.title, t.description, t.location, t.flag_id,
-                t.due_date, t.deadline, t.scheduled_time, t.repeat_interval))
+                t.due_date, t.deadline, t.scheduled_time, t.duration_minutes, t.repeat_interval))
             FROM tasks t WHERE t.user_id = @user_id
             UNION ALL
             SELECT pg_column_size(t.snapshot) FROM workspace_list_trash t WHERE t.owner_id = @user_id

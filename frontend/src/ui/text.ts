@@ -13,7 +13,7 @@ export const uiText = {
   task: {
     markImportant: 'Отметить задачу звездой', removeImportant: 'Убрать отметку важной задачи',
     showOptions: 'Показать срочность, аннотацию и локацию', hideOptions: 'Скрыть дополнительные параметры задачи',
-    chooseUrgency: 'Выбрать срочность', urgency: 'Срочность', annotation: 'Аннотация', location: 'Локация', flag: 'Флаг', date: 'Дата',
+    chooseUrgency: 'Выбрать срочность', urgency: 'Срочность', annotation: 'Аннотация', location: 'Локация', flag: 'Флаг', date: 'Дата', time: 'Время',
     placeholder: 'Что нужно сделать?',
   },
 };

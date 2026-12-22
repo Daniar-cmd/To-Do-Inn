@@ -150,7 +150,7 @@ internal static partial class WorkspaceReadEndpoint
                 'id', t.id, 'list_id', t.list_id, 'title', t.title, 'is_completed', t.is_completed,
                 'description', t.description, 'is_important', t.is_important, 'urgency', t.urgency,
                 'due_date', t.due_date::text, 'deadline', t.deadline::text,
-                'location', t.location, 'scheduled_time', t.scheduled_time::text,
+                'location', t.location, 'scheduled_time', t.scheduled_time::text, 'duration_minutes', t.duration_minutes,
                 'flag', CASE WHEN t.flag_id IS NOT NULL THEN
                     jsonb_build_object('id', t.flag_id, 'name', f.name, 'color', f.color) END
             ) || CASE WHEN t.repeat_interval IS NULL THEN '{}'::jsonb

@@ -422,7 +422,7 @@
     top: calc(100% + 8px);
     right: auto;
     left: 0;
-    width: 240px;
+    width: v.$task-property-panel-width;
     max-height: 300px;
     flex: none;
     order: initial;

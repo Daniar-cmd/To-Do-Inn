@@ -16,6 +16,8 @@ export const sidebarGroups = [
 ] as const;
 
 type SidebarItemId = (typeof sidebarPages)[number]['id'] | (typeof sidebarGroups)[number]['id'];
+export const configurableSidebarPages = sidebarPages.filter(page => page.id !== 'all');
+export type SidebarLayout = Partial<Record<'pages' | 'groups', string[]>>;
 export type SidebarVisibility = Partial<Record<Exclude<SidebarItemId, 'all'>, boolean>>;
 
 export function readSidebarPreference<T>(key: string, fallback: T): T {
@@ -33,7 +35,7 @@ export function writeSidebarPreference<T>(key: string, value: T) {
   } catch { /* Preferences remain active for this page. */ }
 }
 
-export function sortSidebarItems<T extends { id: string | number }>(items: T[], order: readonly string[]) {
+export function sortSidebarItems<T extends { id: string | number }>(items: readonly T[], order: readonly string[]) {
   const rank = new Map(order.map((id, index) => [id, index]));
   return [...items].sort((a, b) => (rank.get(String(a.id)) ?? order.length) - (rank.get(String(b.id)) ?? order.length));
 }

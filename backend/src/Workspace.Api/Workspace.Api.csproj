@@ -23,6 +23,7 @@
     <EmbeddedResource Include="Infrastructure/Postgres/Schema/Migrations/0007_space_lifecycle.sql" LogicalName="Migrations.0007_space_lifecycle.sql" />
     <EmbeddedResource Include="Infrastructure/Postgres/Schema/Migrations/0008_space_archives.sql" LogicalName="Migrations.0008_space_archives.sql" />
     <EmbeddedResource Include="Infrastructure/Postgres/Schema/Migrations/0009_move_lists.sql" LogicalName="Migrations.0009_move_lists.sql" />
+    <EmbeddedResource Include="Infrastructure/Postgres/Schema/Migrations/0010_task_duration.sql" LogicalName="Migrations.0010_task_duration.sql" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />

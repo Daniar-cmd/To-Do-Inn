@@ -3,7 +3,7 @@ import { BoardTypeIcon, FlagIcon, SettingsIcon, TimerIcon } from '../../ui/icons
 import { SpaceIcon } from './SpaceIcon.tsx';
 import { boardSpaceKey, originalSpace, personalSpaceKey } from './personalSpaces.ts';
 import { SidebarIcon } from './icons.tsx';
-import { boardsPage, sidebarPages, sortSidebarItems, type SidebarVisibility } from './sidebarSettings.ts';
+import { boardsPage, configurableSidebarPages, sidebarGroups, sidebarPages, sortSidebarItems, type SidebarLayout, type SidebarVisibility } from './sidebarSettings.ts';
 import { useSidebarOrder } from './useSidebarOrder.ts';
 import type { Board, Flag, PersonalSpace, WorkspaceStorage } from '../types.ts';
 
@@ -16,6 +16,7 @@ type Props = {
   personalSpaces: PersonalSpace[];
   spaceBoards: Board[];
   visibility: SidebarVisibility;
+  layout: SidebarLayout;
   onBoardOrder: (order: string[]) => void;
   organizations: { id: number; name: string }[];
   flags: Flag[];
@@ -39,7 +40,7 @@ type Props = {
 };
 
 export function WorkspaceSidebar({
-  board, boards, personalSpaces, spaceBoards, visibility, onBoardOrder, organizations, flags, filter, unreadCount, storage,
+  board, boards, personalSpaces, spaceBoards, visibility, layout, onBoardOrder, organizations, flags, filter, unreadCount, storage,
   mobilePomodoro, onClose, onNavigate, onBoard, onSpace, onCreateBoard, onBoardSettings, canManageBoard, onCreateSpace, onSpaceSettings, onRestoreSpace, onOpenArchive, onCreateFlag, onSettings,
 }: Props) {
   const menu = useRef<HTMLDetailsElement>(null);
@@ -103,6 +104,8 @@ export function WorkspaceSidebar({
     onSpaceSettings(item);
   }
   const showBoards = visibility.boards !== false;
+  const pages = [sidebarPages[0], ...sortSidebarItems(configurableSidebarPages, layout.pages ?? [])];
+  const groups = sortSidebarItems(sidebarGroups, layout.groups ?? []);
   const showFlags = visibility.flags !== false;
   const boardDrag = useSidebarOrder(onBoardOrder, showBoards && !frozenSpace ? String(space) : null);
   const orderedBoards = boardDrag.preview ? sortSidebarItems(spaceBoards, boardDrag.preview) : spaceBoards;
@@ -189,7 +192,7 @@ export function WorkspaceSidebar({
       <div className="workspace-navigation__scroll" ref={scrollRegion} tabIndex={0} role="region" aria-label="Навигация по пространству">
         <div ref={scrollContent}>
           <nav className="workspace-navigation__primary" aria-label="Разделы рабочего пространства">
-            {sidebarPages.filter(page => page.id === 'all' || visibility[page.id] !== false).map(page => <Fragment key={page.id}>
+            {pages.filter(page => page.id === 'all' || visibility[page.id] !== false).map(page => <Fragment key={page.id}>
               <button type="button" className="workspace-navigation__row"
                 aria-current={filter === page.id ? 'page' : undefined} onClick={() => onNavigate(page.id)}>
                 <SidebarIcon name={page.icon} />
@@ -207,7 +210,8 @@ export function WorkspaceSidebar({
             {mobilePomodoro}
           </nav>
 
-          {showBoards && <section className="workspace-navigation__section" aria-labelledby="boards-heading">
+          {groups.map(group => <Fragment key={group.id}>
+          {group.id === 'boards' && showBoards && <section className="workspace-navigation__section" aria-labelledby="boards-heading">
             <header className="workspace-navigation__section-header">
               <h2 id="boards-heading">Мои доски</h2>
               <button className="workspace-navigation__add" type="button" aria-label="Создать доску" disabled={Boolean(frozenSpace)} onClick={onCreateBoard}>
@@ -228,7 +232,7 @@ export function WorkspaceSidebar({
             </div>
           </section>}
 
-          {showFlags && <section className="workspace-navigation__section" aria-labelledby="flags-heading">
+          {group.id === 'flags' && showFlags && <section className="workspace-navigation__section" aria-labelledby="flags-heading">
             <header className="workspace-navigation__section-header">
               <h2 id="flags-heading">Мои флаги</h2>
               <button className="workspace-navigation__add" type="button" ref={flagButton} aria-label={editor ? 'Отменить создание флага' : 'Добавить флаг'}
@@ -261,6 +265,7 @@ export function WorkspaceSidebar({
               ))}
             </div>
           </section>}
+          </Fragment>)}
         </div>
       </div>
 

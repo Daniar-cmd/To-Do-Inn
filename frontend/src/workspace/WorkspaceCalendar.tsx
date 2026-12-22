@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { getWorkspaceHome } from '../api.ts';
+import { scheduleChange } from './weekSchedule.ts';
+import { getWorkspace, getWorkspaceHome, updateWorkspace } from '../api.ts';
 import { AnnotationIcon, PlusIcon } from '../ui/index.ts';
 import { federalHoliday, weekStart, weekdays } from './calendarDates.ts';
 import { calendarDays, dateKey } from './listDate.ts';
@@ -10,17 +11,21 @@ import { useTaskComposer } from './useTaskComposer.tsx';
 import { TaskDestinationPicker } from './TaskDestinationPicker.tsx';
 import { MobileCalendarMonths, useMobileCalendar } from './MobileCalendarMonths.tsx';
 
+import { formatTaskTime } from './taskTime.ts';
+import { CalendarWeek, shiftDate } from './CalendarWeek.tsx';
+import { CalendarDayPicker } from './CalendarDayPicker.tsx';
 import { CalendarYear } from './CalendarYear.tsx';
 import { CalendarEventDialog } from './CalendarEventDialog.tsx';
 
 const monthName = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric' });
 const shortDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' });
 const fullDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric' });
-const views = ['День', 'Неделя', 'Месяц', 'Год'];
+const views = ['День', 'Неделя', 'Месяц', 'Год'] as const;
 const previewLimit = 3;
 
 function timeLabel(event: HomeCalendarEvent) {
-  return event.is_deadline ? 'Дедлайн' : event.time?.slice(0, 5) ?? 'Весь день';
+  const timing = event.time ? formatTaskTime(event.time, event.duration_minutes) : 'Весь день';
+  return event.is_deadline ? 'Дедлайн · ' + timing : timing;
 }
 
 export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToken, onOpenTask, onTaskCreated, onFlagCreated }: {
@@ -35,7 +40,12 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
 }) {
   const [now, setNow] = useState(() => new Date());
   const mobile = useMobileCalendar();
-  const [view, setView] = useState<'Месяц' | 'Год'>('Месяц');
+  const [view, setView] = useState<(typeof views)[number]>('Месяц');
+  const [weekAnchor, setWeekAnchor] = useState<Date | null>(null);
+  const [dayAnchor, setDayAnchor] = useState<Date | null>(null);
+  const [dayPickerRevision, setDayPickerRevision] = useState(0);
+  const dayView = view === 'День';
+  const weekView = view === 'Неделя';
   const yearView = view === 'Год';
   const [mobileDay, setMobileDay] = useState<string | null>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -44,11 +54,14 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
   const contextRef = useRef<HTMLDivElement>(null);
   const dateButtonRef = useRef<HTMLButtonElement>(null);
   const [context, setContext] = useState<({ day: string } | { entry: HomeCalendarEvent }) & { left: number; top: number } | null>(null);
-  const [eventDialog, setEventDialog] = useState<{ entry: HomeCalendarEvent; action: 'edit' | 'delete' }>();
+  const [eventDialog, setEventDialog] = useState<{ entry: HomeCalendarEvent; action: 'delete' }>();
   const [destination, setDestination] = useState<List>();
   const [revision, setRevision] = useState(0);
   const [composerError, setComposerError] = useState('');
-  const { taskComposer, openForDate } = useTaskComposer({
+  const [editError, setEditError] = useState('');
+  const editRequest = useRef<AbortController>(null);
+  useEffect(() => () => editRequest.current?.abort(), [boardId]);
+  const { taskComposer, openForDate, openForEdit } = useTaskComposer({
     list: destination, flags, csrfToken, onFlagCreated, anchorRef: calendarRef,
     returnFocusRef: dateButtonRef, error: composerError, setError: setComposerError,
     onChange: id => { setRevision(value => value + 1); onTaskCreated(id); },
@@ -101,25 +114,50 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
   const start = viewMonth ?? currentMonth;
   const month = dateKey(start);
   const week = dateKey(weekStart(now));
-  const selectedDay = yearView ? null : mobile ? mobileDay : selection === undefined && month === dateKey(currentMonth)
+  const monday = weekStart(weekAnchor ?? now);
+  const sunday = shiftDate(monday, 6);
+  const activeDate = dayAnchor ?? now;
+  const dayLabel = fullDate.format(activeDate);
+  // The earlier month also includes the trailing days needed for overnight tasks.
+  const earliest = shiftDate(dayView ? activeDate : monday, -1);
+  const queryMonth = (dayView || weekView) && earliest.getFullYear() >= 1900
+    ? dateKey(new Date(earliest.getFullYear(), earliest.getMonth(), 1, 12)) : month;
+  const range = shortDate.formatRange(monday, sunday) + ' ' + sunday.getFullYear();
+  const selectedDay = yearView || weekView || dayView ? null : mobile ? mobileDay : selection === undefined && month === dateKey(currentMonth)
     ? today : selection?.month === month ? selection.day : null;
 
   useEffect(() => {
     if (mobile && mobileDay) backRef.current?.focus({ preventScroll: true });
   }, [mobile, mobileDay]);
-  const currentResult = result?.month === month && result.boardId === boardId ? result : undefined;
+  const currentResult = result?.month === queryMonth && result.boardId === boardId ? result : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
-    setResult(undefined);
+    if (yearView) setResult(undefined);
     if (yearView) return;
-    getWorkspaceHome(boardId, month, week, controller.signal).then(data => {
-      if (!controller.signal.aborted) setResult({ boardId, month, events: data.events });
+    getWorkspaceHome(boardId, queryMonth, week, controller.signal).then(data => {
+      if (!controller.signal.aborted) setResult({ boardId, month: queryMonth, events: data.events });
     }).catch(() => {
-      if (!controller.signal.aborted) setResult({ boardId, month, events: null });
+      if (!controller.signal.aborted) setResult({ boardId, month: queryMonth, events: null });
     });
     return () => controller.abort();
-  }, [boardId, month, week, revision, yearView]);
+  }, [boardId, queryMonth, week, revision, yearView]);
+
+  async function editEvent(entry: HomeCalendarEvent) {
+    editRequest.current?.abort();
+    const controller = new AbortController();
+    editRequest.current = controller;
+    setEditError('');
+    try {
+      const data = await getWorkspace(entry.board_id, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const task = data.tasks?.find((item: import('./types.ts').Task) => item.id === entry.id);
+      if (!task) throw new Error('Задача больше не доступна.');
+      openForEdit(task, entry.board_id);
+    } catch (reason) {
+      if (!controller.signal.aborted) setEditError(reason instanceof Error ? reason.message : 'Не удалось открыть задачу.');
+    }
+  }
 
   function openMenu(event: MouseEvent<HTMLButtonElement>, target: { day: string } | { entry: HomeCalendarEvent }) {
     event.preventDefault();
@@ -155,7 +193,11 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
   }
 
   function stepPeriod(offset: number) {
-    if (yearView) {
+    if (dayView) {
+      setDayAnchor(shiftDate(activeDate, offset));
+    } else if (weekView) {
+      setWeekAnchor(shiftDate(weekAnchor ?? now, offset * 7));
+    } else if (yearView) {
       goToMonth(new Date(year + offset, monthIndex, 1, 12));
     } else {
       goToMonth(new Date(year, monthIndex + offset, 1, 12));
@@ -167,10 +209,11 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
     goToMonth(next);
   }
 
-  function openTask(day: string | null, trigger?: HTMLButtonElement) {
+  function openTask(day: string | null, trigger?: HTMLButtonElement, schedule?: { start: string; duration: number }) {
     if (trigger) dateButtonRef.current = trigger;
     setDestination(undefined);
-    openForDate(day);
+    editRequest.current?.abort();
+    openForDate(day, schedule);
   }
 
   function closeMobileDay() {
@@ -192,10 +235,40 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
   const monthIndex = start.getMonth();
   const days = calendarDays(year, monthIndex, true).slice(0, calendarDays(year, monthIndex).length);
 
+  function changeView(next: typeof view) {
+    if (next === view) return;
+    const anchor = dayView ? activeDate : weekView ? weekAnchor ?? now
+      : selectedDay ? new Date(selectedDay + 'T12:00:00') : isCurrentMonth ? now : start;
+    if (next === 'День') {
+      setDayAnchor(anchor);
+    } else if (next === 'Неделя') {
+      setWeekAnchor(anchor);
+    } else if (dayView || weekView) {
+      goToMonth(new Date(anchor.getFullYear(), anchor.getMonth(), 1, 12));
+      setSelection({ month: dateKey(anchor).slice(0, 7) + '-01', day: dateKey(anchor) });
+    }
+    setView(next);
+  }
+
+  const schedule = (dayView || weekView) && <div className="calendar-week-view">
+    {mobile && <h2 className="workspace-calendar__today-date" aria-live="polite">{dayView ? dayLabel : range}</h2>}
+    {currentResult?.events === null && <p role="status">Не удалось загрузить задачи календаря</p>}
+    <CalendarWeek key={dayView ? dateKey(activeDate) : 'week'} monday={monday}
+      day={dayView ? activeDate : undefined} now={now} events={eventsByDay} onOpenTask={onOpenTask} onMenu={openMenu}
+      onEdit={editEvent}
+      onSave={async (source, next) => {
+        await updateWorkspace(scheduleChange(source, next), csrfToken);
+        setResult(current => current?.events ? { ...current, events: current.events.map(item => item === source ? next : item) } : current);
+        setRevision(value => value + 1);
+        onTaskCreated(source.board_id);
+      }}
+      onCreate={(day, start, duration) => openTask(day, undefined, { start, duration })} />
+  </div>;
+
   const viewButtons = <div className="workspace-calendar__views" role="group" aria-label="Представление календаря">
     {views.map(option => <button key={option} className="list-option-button workspace-calendar__text-button"
-      type="button" aria-pressed={option === view} disabled={option !== 'Месяц' && option !== 'Год'}
-      onClick={() => { if (option === 'Месяц' || option === 'Год') setView(option); }}>{option}</button>)}
+      type="button" aria-pressed={option === view}
+      onClick={() => changeView(option)}>{option}</button>)}
   </div>;
 
   const agenda = selectedDay && <section className={'workspace-calendar__agenda workspace-home__agenda' + (mobile ? ' is-mobile-day' : '')}
@@ -230,7 +303,7 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
             <span className="workspace-home__agenda-title">
               <span title={event.title}>{event.title}</span><small className="workspace-home__agenda-board" title={event.board_name}>{event.board_name}</small>
             </span>
-            {event.time && !event.is_deadline
+            {event.time
               ? <time dateTime={event.time}>{timeLabel(event)}</time>
               : <small>{timeLabel(event)}</small>}
             {event.description.trim() && <small className="workspace-home__agenda-description">{event.description}</small>}
@@ -246,15 +319,26 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
 
   const yearGrid = yearView && <CalendarYear year={year} today={today} onMonth={showMonth} />;
   const navigation = <div className="workspace-calendar__navigation workspace-home__calendar-nav">
-    {(!mobile || yearView) && <button className="list-option-button workspace-home__previous" type="button"
-      aria-label={yearView ? 'Предыдущий год' : 'Предыдущий месяц'}
-      disabled={yearView ? year <= 1900 : month === '1900-01-01'} onClick={() => stepPeriod(-1)}><SidebarIcon name="chevron" /></button>}
+    {(!mobile || yearView || weekView || dayView) && <button className="list-option-button workspace-home__previous" type="button"
+      aria-label={dayView ? 'Предыдущий день' : weekView ? 'Предыдущая неделя' : yearView ? 'Предыдущий год' : 'Предыдущий месяц'}
+      disabled={dayView ? dateKey(activeDate) <= '1900-01-01' : weekView ? dateKey(monday) <= '1900-01-01' : yearView ? year <= 1900 : month === '1900-01-01'} onClick={() => stepPeriod(-1)}><SidebarIcon name="chevron" /></button>}
     <button className={'list-option-button workspace-calendar__text-button' + (mobile ? ' workspace-calendar-mobile__today' : '')} type="button"
-      disabled={!mobile && !yearView && isCurrentMonth && selectedDay === today}
-      onClick={() => showMonth(null)}>Сегодня</button>
-    {(!mobile || yearView) && <button className="list-option-button workspace-home__next" type="button"
-      aria-label={yearView ? 'Следующий год' : 'Следующий месяц'}
-      disabled={yearView ? year >= 9998 : month === '9998-12-01'} onClick={() => stepPeriod(1)}><SidebarIcon name="chevron" /></button>}
+      disabled={weekView ? dateKey(monday) === week : !dayView && !mobile && !yearView && isCurrentMonth && selectedDay === today}
+      onClick={() => {
+        if (dayView) {
+          setDayAnchor(null);
+          setDayPickerRevision(value => value + 1);
+        } else if (weekView) setWeekAnchor(null);
+        else showMonth(null);
+      }}>Сегодня</button>
+    {(!mobile || yearView || weekView || dayView) && <button className="list-option-button workspace-home__next" type="button"
+      aria-label={dayView ? 'Следующий день' : weekView ? 'Следующая неделя' : yearView ? 'Следующий год' : 'Следующий месяц'}
+      disabled={dayView ? dateKey(activeDate) >= '9998-12-31' : weekView ? dateKey(sunday) >= '9998-12-31' : yearView ? year >= 9998 : month === '9998-12-01'} onClick={() => stepPeriod(1)}><SidebarIcon name="chevron" /></button>}
+  </div>;
+
+  const dayGrid = dayView && <div className="calendar-day">
+    {schedule}
+    <CalendarDayPicker key={dayPickerRevision} date={activeDate} today={today} onDay={setDayAnchor} />
   </div>;
 
   return <section ref={calendarRef} className="workspace-calendar" aria-label="Календарь">
@@ -262,10 +346,10 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
       <div className="workspace-calendar-mobile__toolbar">
         {viewButtons}
         <button className="list-creator__submit workspace-calendar-mobile__create" type="button" aria-label="Создать"
-          onClick={event => openTask(null, event.currentTarget)}><PlusIcon /></button>
+          onClick={event => openTask(dayView ? dateKey(activeDate) : null, event.currentTarget)}><PlusIcon /></button>
       </div>
-      {yearView ? <div className="workspace-calendar-mobile__year">
-        <h2 className="workspace-calendar__today-date" aria-live="polite">{year}</h2>
+      {dayView ? dayGrid : weekView ? schedule : yearView ? <div className="workspace-calendar-mobile__year">
+        <h2 className="workspace-calendar__today-date" data-week={weekView || undefined} aria-live="polite">{year}</h2>
         {yearGrid}
       </div> : <MobileCalendarMonths month={start} today={today} events={eventsByDay} onMonth={goToMonth}
         onDay={(day, button) => { dateButtonRef.current = button; setMobileDay(day); }} />}
@@ -276,21 +360,21 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
     <header className="workspace-page-heading">
       <h1 className="workspace-page-heading__title" id="workspace-calendar-title">Календарь</h1>
       <button className="workspace-page-heading__action list-creator__submit" type="button"
-        onClick={event => openTask(null, event.currentTarget)}>
+        onClick={event => openTask(dayView ? dateKey(activeDate) : null, event.currentTarget)}>
         <PlusIcon /> Создать
       </button>
     </header>
 
     <div className="workspace-calendar__toolbar">
-      <h2 className="workspace-calendar__today-date" aria-live="polite">
-        {!yearView && isCurrentMonth && <time dateTime={today} aria-label={fullDate.format(now)}>{now.getDate()}</time>}
-        <span>{yearView ? year : displayedMonth}</span>
+      <h2 className="workspace-calendar__today-date" data-week={weekView || undefined} aria-live="polite">
+        {!dayView && !weekView && !yearView && isCurrentMonth && <time dateTime={today} aria-label={fullDate.format(now)}>{now.getDate()}</time>}
+        <span>{dayView ? dayLabel : weekView ? range : yearView ? year : displayedMonth}</span>
       </h2>
       {viewButtons}
       {navigation}
     </div>
 
-    {yearView ? yearGrid : <>
+    {dayView ? dayGrid : weekView ? schedule : yearView ? yearGrid : <>
     <div className="workspace-calendar__weekdays" aria-hidden="true">
       {weekdays.map((day, index) => <span key={day} className={index >= 5 ? 'is-holiday' : undefined}>{day}</span>)}
     </div>
@@ -318,7 +402,7 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
             <button type="button" className="workspace-calendar__event" data-list-theme={event.list_theme} key={event.id + ':' + event.is_deadline}
               title={timeLabel(event) + ' · ' + event.title}
               aria-haspopup="true" onContextMenu={click => openMenu(click, { entry: event })}>
-              <span>{event.is_deadline ? 'Дедлайн · ' : event.time ? event.time.slice(0, 5) + ' · ' : ''}{event.title}</span>
+              <span>{(event.is_deadline ? 'Дедлайн · ' : '') + (event.time ? event.time.slice(0, 5) + ' · ' : '')}{event.title}</span>
             </button>)}
         </div>;
       })}
@@ -336,7 +420,7 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
         <button type="button" onClick={() => { setContext(null); onOpenTask(context.entry.board_id, context.entry.id); }}>
           <SidebarIcon name="boards" />Подробнее
         </button>
-        <button type="button" onClick={() => { setContext(null); setEventDialog({ entry: context.entry, action: 'edit' }); }}>
+        <button type="button" onClick={() => { setContext(null); void editEvent(context.entry); }}>
           <AnnotationIcon />Редактировать
         </button>
         <button type="button" className="is-danger" onClick={() => { setContext(null); setEventDialog({ entry: context.entry, action: 'delete' }); }}>
@@ -351,6 +435,7 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
         requestAnimationFrame(() => dateButtonRef.current?.focus({ preventScroll: true }));
       }}
       onChange={() => { setRevision(value => value + 1); onTaskCreated(eventDialog.entry.board_id); }} />}
+    {editError && <p role="alert" className="task-list-card__error">{editError}</p>}
     {taskComposer}
   </section>;
 }

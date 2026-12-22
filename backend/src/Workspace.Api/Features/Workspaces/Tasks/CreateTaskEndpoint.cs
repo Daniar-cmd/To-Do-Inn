@@ -37,6 +37,7 @@ public static class CreateTaskEndpoint
         string? repeat;
         string? location;
         TimeOnly? scheduledTime;
+        int? duration;
         bool hasFlag;
 
         try
@@ -91,8 +92,6 @@ public static class CreateTaskEndpoint
             description = description.Trim(TrimChars);
             location = location?.Trim(TrimChars);
             if (location == "") location = null;
-            if (location is null && timeText is not null)
-                return Error(422, "Время можно указать только для задачи с локацией.");
             scheduledTime = timeText is null ? null : TimeOnly.ParseExact(timeText, "HH:mm", CultureInfo.InvariantCulture);
 
             newFlagName = newFlagName.Trim(TrimChars);
@@ -114,6 +113,12 @@ public static class CreateTaskEndpoint
             if ((dueDate is not null && deadline is not null)
                 || (repeat is not null && dueDate is null && deadline is null))
                 return Error(422, "Выберите одну дату или дедлайн для задачи с повторением.");
+            var hasDate = dueDate is not null || deadline is not null;
+            if (scheduledTime is not null && !hasDate && location is null)
+                return Error(422, "Сначала укажите дату задачи.");
+            if (!TaskSchedule.TryDuration(input, out _, out duration)
+                || duration is not null && (!hasDate || scheduledTime is null))
+                return Error(422, "Укажите время начала и продолжительность от 1 до 1440 минут.");
         }
         catch (Exception exception) when (exception is JsonException || supplied is not null && exception is InvalidOperationException)
         {
@@ -200,10 +205,10 @@ public static class CreateTaskEndpoint
 
             const string insertTaskSql = """
                 INSERT INTO tasks (user_id, list_id, board_id, title, description, is_important, urgency,
-                    flag_id, due_date, deadline, location, scheduled_time, repeat_interval,
+                    flag_id, due_date, deadline, location, scheduled_time, duration_minutes, repeat_interval,
                     repeat_series_id, repeat_anchor_date, sort_order)
                 VALUES (@owner, @list, @board, @title, @description, @important, @urgency,
-                    @flag, @due_date, @deadline, @location, @scheduled_time, @repeat,
+                    @flag, @due_date, @deadline, @location, @scheduled_time, @duration, @repeat,
                     @series, @anchor, @sort_order) RETURNING id
                 """;
             long taskId;
@@ -221,6 +226,7 @@ public static class CreateTaskEndpoint
                 insertTask.Parameters.Add("deadline", NpgsqlDbType.Date).Value = (object?)deadline ?? DBNull.Value;
                 insertTask.Parameters.Add("location", NpgsqlDbType.Varchar).Value = (object?)location ?? DBNull.Value;
                 insertTask.Parameters.Add("scheduled_time", NpgsqlDbType.Time).Value = (object?)scheduledTime ?? DBNull.Value;
+                insertTask.Parameters.Add("duration", NpgsqlDbType.Integer).Value = (object?)duration ?? DBNull.Value;
                 insertTask.Parameters.Add("repeat", NpgsqlDbType.Varchar).Value = (object?)repeat ?? DBNull.Value;
                 insertTask.Parameters.Add("series", NpgsqlDbType.Uuid).Value = repeat is null ? DBNull.Value : Guid.NewGuid();
                 insertTask.Parameters.Add("anchor", NpgsqlDbType.Date).Value = (object?)(dueDate ?? deadline) ?? DBNull.Value;
@@ -235,6 +241,7 @@ public static class CreateTaskEndpoint
                 ["description"] = description, ["is_important"] = important, ["urgency"] = urgency,
                 ["due_date"] = dueText, ["deadline"] = deadlineText, ["location"] = location,
                 ["scheduled_time"] = scheduledTime?.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                ["duration_minutes"] = duration,
                 ["flag"] = flag is null ? null : new { id = flag.Id, name = flag.Name, color = flag.Color },
             };
             if (repeat is not null) task["repeat_interval"] = repeat;
@@ -251,7 +258,7 @@ public static class CreateTaskEndpoint
         }
     }
 
-    private static bool TryOptionalString(JsonElement input, string key, out string value)
+    internal static bool TryOptionalString(JsonElement input, string key, out string value)
     {
         if (!input.TryGetProperty(key, out var item) || item.ValueKind == JsonValueKind.Null)
         {
@@ -262,7 +269,7 @@ public static class CreateTaskEndpoint
         return item.ValueKind == JsonValueKind.String;
     }
 
-    private static bool TryNullableString(JsonElement input, string key, out string? value)
+    internal static bool TryNullableString(JsonElement input, string key, out string? value)
     {
         if (!input.TryGetProperty(key, out var item) || item.ValueKind == JsonValueKind.Null)
         {
@@ -273,7 +280,7 @@ public static class CreateTaskEndpoint
         return item.ValueKind == JsonValueKind.String;
     }
 
-    private static bool TryOptionalBool(JsonElement input, string key, out bool value)
+    internal static bool TryOptionalBool(JsonElement input, string key, out bool value)
     {
         value = false;
         if (!input.TryGetProperty(key, out var item) || item.ValueKind == JsonValueKind.Null) return true;
@@ -282,7 +289,7 @@ public static class CreateTaskEndpoint
         return true;
     }
 
-    private static bool TryUrgency(JsonElement input, out short value)
+    internal static bool TryUrgency(JsonElement input, out short value)
     {
         value = 0;
         if (!input.TryGetProperty("urgency", out var item) || item.ValueKind == JsonValueKind.Null) return true;
@@ -298,7 +305,7 @@ public static class CreateTaskEndpoint
             && date.Year >= 1000 && date >= DateOnly.FromDateTime(DateTime.UtcNow);
     }
 
-    private static bool HasControls(string value) => value.Any(character => character is <= '\x1F' or '\x7F');
+    internal static bool HasControls(string value) => value.Any(character => character is <= '\x1F' or '\x7F');
 
     private static IResult Error(int status, string message) =>
         Results.Json(new { success = false, error = message }, statusCode: status);

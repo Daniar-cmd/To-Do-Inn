@@ -11,6 +11,10 @@ const dateLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'lon
 const weekdayLabel = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' });
 const shortDateLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
 
+export function formatNumericDate(value: string): string {
+  return `${value.slice(8, 10)}.${value.slice(5, 7)}.${value.slice(0, 4)}`;
+}
+
 export function formatListDueDate(value: string, now = new Date()): string {
   const year = Number(value.slice(0, 4));
   const month = Number(value.slice(5, 7)) - 1;
@@ -20,7 +24,7 @@ export function formatListDueDate(value: string, now = new Date()): string {
   const cutoff = new Date(previousMonth.getFullYear(), previousMonth.getMonth(),
     Math.min(now.getDate(), new Date(now.getFullYear(), now.getMonth(), 0).getDate()));
   if (year !== now.getFullYear() || value < dateKey(cutoff)) {
-    return `${String(day).padStart(2, '0')}.${String(month + 1).padStart(2, '0')}.${year}`;
+    return formatNumericDate(value);
   }
   return shortDateLabel.format(new Date(year, month, day, 12));
 }

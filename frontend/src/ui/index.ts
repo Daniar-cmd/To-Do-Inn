@@ -5,3 +5,4 @@ export { uiText, taskUrgencyLevels } from './text.ts';
 export { ListDatePicker } from '../workspace/ListDatePicker.tsx';
 export { ListDeleteDialog } from '../workspace/ListDeleteDialog.tsx';
 export { CustomSelect } from '../auth/CustomSelect.tsx';
+export { TaskTimePicker } from '../workspace/TaskTimePicker.tsx';

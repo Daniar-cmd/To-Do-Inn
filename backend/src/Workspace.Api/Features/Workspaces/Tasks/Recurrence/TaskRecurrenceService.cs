@@ -111,10 +111,10 @@ internal sealed class TaskRecurrenceService(IConfiguration configuration)
 
             const string insertSql = """
                 INSERT INTO tasks (user_id, board_id, list_id, title, description, is_important, urgency,
-                    flag_id, location, scheduled_time, due_date, deadline, repeat_interval,
+                    flag_id, location, scheduled_time, duration_minutes, due_date, deadline, repeat_interval,
                     repeat_series_id, repeat_anchor_date, repeat_sequence, sort_order)
                 SELECT user_id, board_id, list_id, title, description, is_important, urgency,
-                    flag_id, location, scheduled_time, @due_date, @deadline, repeat_interval,
+                    flag_id, location, scheduled_time, duration_minutes, @due_date, @deadline, repeat_interval,
                     repeat_series_id, repeat_anchor_date, @sequence, @sort_order
                 FROM tasks WHERE id = @latest_id AND user_id = @owner
                 RETURNING id

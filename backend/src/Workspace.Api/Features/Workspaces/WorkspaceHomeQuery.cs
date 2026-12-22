@@ -13,12 +13,12 @@ internal static partial class WorkspaceReadEndpoint
             FROM task_lists l JOIN home_boards b ON b.id = l.board_id AND b.user_id = l.user_id
         ), home_tasks AS (
             SELECT t.id, t.title, t.is_completed, t.created_at, t.due_date, t.deadline,
-                t.scheduled_time, t.description, l.board_id, l.board_name, l.theme AS list_theme, l.name AS list_name
+                t.scheduled_time, t.duration_minutes, t.description, l.board_id, l.board_name, l.theme AS list_theme, l.name AS list_name
             FROM tasks t JOIN home_lists l ON l.id = t.list_id AND l.board_id = t.board_id AND l.user_id = t.user_id
         ), recent_tasks AS (
             SELECT * FROM home_tasks WHERE NOT is_completed ORDER BY created_at DESC, id DESC LIMIT 5
         ), calendar_events AS (
-            SELECT t.id, t.title, t.board_id, t.board_name, t.description, t.list_theme, d.day, d.is_deadline, t.scheduled_time AS time
+            SELECT t.id, t.title, t.board_id, t.board_name, t.description, t.list_theme, d.day, d.is_deadline, t.scheduled_time AS time, t.duration_minutes
             FROM home_tasks t
             CROSS JOIN LATERAL (VALUES (t.due_date, false), (t.deadline, true)) AS d(day, is_deadline)
             WHERE NOT t.is_completed AND (NOT d.is_deadline OR t.deadline IS DISTINCT FROM t.due_date)
@@ -44,7 +44,7 @@ internal static partial class WorkspaceReadEndpoint
                     'created_at', t.created_at
                 ) ORDER BY t.created_at DESC, t.id DESC) FROM recent_tasks t), '[]'::jsonb),
                 'events', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                    'id', id, 'title', title, 'date', day, 'time', time::text, 'is_deadline', is_deadline,
+                    'id', id, 'title', title, 'date', day, 'time', time::text, 'duration_minutes', duration_minutes, 'is_deadline', is_deadline,
                     'board_id', board_id, 'board_name', board_name, 'description', description, 'list_theme', list_theme
                 ) ORDER BY day, time NULLS LAST, id) FROM calendar_events
                     WHERE day >= @grid_start AND day < @grid_end), '[]'::jsonb)

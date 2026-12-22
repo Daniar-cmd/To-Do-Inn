@@ -6,7 +6,6 @@ import type { List, Task } from './types.ts';
 
 function ArchivedTask({ task }: { task: Task }) {
   const annotation = Array.from(task.description?.replace(/\s+/g, ' ').trim() ?? '');
-  const place = task.location && (task.scheduled_time ? `${task.location} · ${task.scheduled_time.slice(0, 5)}` : task.location);
 
   return <li>
     <div className={`task-list-card__task${task.is_completed ? ' is-completed' : ''}`}>
@@ -18,7 +17,7 @@ function ArchivedTask({ task }: { task: Task }) {
       <div className="task-list-card__task-content">
         <div className="task-list-card__task-line">
           <span className="task-list-card__task-title">{task.title}</span>{' '}
-          <TaskBadges flag={task.flag} dueDate={task.due_date} deadline={task.deadline} urgency={task.urgency} location={place} />
+          <TaskBadges flag={task.flag} dueDate={task.due_date} deadline={task.deadline} urgency={task.urgency} location={task.location} time={task.scheduled_time} />
         </div>
         {annotation.length > 0 && <span className="task-list-card__task-description" title={task.description}>
           {annotation.slice(0, 60).join('')}{annotation.length > 60 ? '…' : ''}

@@ -35,7 +35,7 @@ internal static class ListTrash
                             CROSS JOIN LATERAL jsonb_to_record(saved.value) AS task(
                                 id bigint, list_id bigint, title text, description text, is_completed boolean,
                                 is_important boolean, urgency int, due_date text, deadline text, location text,
-                                scheduled_time text, repeat_interval text)
+                                scheduled_time text, duration_minutes int, repeat_interval text)
                             LEFT JOIN user_flags tf ON tf.id = (saved.value->>'flag_id')::bigint
                                 AND tf.corporate_account_id IS NOT DISTINCT FROM t.corporate_account_id
                                 AND tf.personal_space_id IS NOT DISTINCT FROM t.personal_space_id

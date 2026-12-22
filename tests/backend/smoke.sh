@@ -76,9 +76,10 @@ workspace_fingerprint() {
     {
         pg_dump --data-only --no-owner --no-acl --exclude-table='public.todo_inn_*' \
             --exclude-table='public.personal_spaces*' --exclude-table=public.workspace_list_trash \
-            --exclude-table-data=public.user_flags --exclude-table-data=public.boards \
+            --exclude-table-data=public.user_flags --exclude-table-data=public.boards --exclude-table-data=public.tasks \
             | awk '$1 != "\\restrict" && $1 != "\\unrestrict"'
         psql -X -Atc "SELECT to_jsonb(b) - 'personal_space_id' FROM boards b ORDER BY id"
+        psql -X -Atc "SELECT to_jsonb(t) - 'duration_minutes' FROM tasks t ORDER BY id"
     } | shasum -a 256
 }
 psql -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO user_flags (board_id, user_id, name)
@@ -92,6 +93,7 @@ dotnet "$api" schema:migrate
 dotnet "$api" schema:migrate
 dotnet "$api" diagnostics:check
 test "$(psql -X -Atc 'SELECT count(*) FROM public.workspace_list_trash')" = 0
+test "$(psql -X -Atc 'SELECT count(*) FROM public.tasks WHERE duration_minutes IS NOT NULL')" = 0
 test "$before_adoption" = "$(workspace_fingerprint)"
 test "$old_flag" = "$(psql -X -Atc "SELECT ROW(id, user_id, board_id, name, color, created_at) FROM user_flags WHERE name = 'Preserved flag' AND corporate_account_id IS NULL")"
 if dotnet "$api" schema:init > "$scratch/duplicate.log" 2>&1; then

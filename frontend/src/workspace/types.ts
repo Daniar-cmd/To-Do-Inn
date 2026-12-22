@@ -37,6 +37,7 @@ export type Task = {
   deadline: string | null;
   location: string | null;
   scheduled_time: string | null;
+  duration_minutes?: number | null;
   repeat_interval?: string | null;
   flag: Flag | null;
 };
@@ -113,5 +114,6 @@ export type HomeCalendarEvent = {
   description: string;
   date: string;
   time: string | null;
+  duration_minutes?: number | null;
   is_deadline: boolean;
 };

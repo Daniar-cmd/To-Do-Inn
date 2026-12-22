@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { formatTaskTime } from './taskTime.ts';
 import { getWorkspaceHome, updateWorkspace } from '../api.ts';
 import { ListIcon, NoteIcon, PlusIcon, uiText } from '../ui/index.ts';
 import { calendarDays, dateKey } from './listDate.ts';
@@ -310,7 +311,7 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
                     </span>
                     {event.description.trim() && <small className="workspace-home__agenda-description">{event.description}</small>}
                   </span>
-                  {event.time ? <time dateTime={event.time}>{event.time.slice(0, 5)}</time>
+                  {event.time ? <time dateTime={event.time}>{formatTaskTime(event.time, event.duration_minutes)}</time>
                     : <small>{event.is_deadline ? 'Срок' : 'Весь день'}</small>}
                 </button>
               </li>

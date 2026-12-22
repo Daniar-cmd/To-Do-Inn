@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PlusIcon, UserIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, AnnotationIcon, PaperclipIcon, NoteIcon, ListIcon, LocationIcon, SunIcon, MoonIcon, FlameIcon, CloseIcon, StreakFlameIcon, FolderIcon, TargetIcon, TimerIcon, SettingsSwitch, uiText, taskUrgencyLevels, ListDatePicker, ListDeleteDialog, CustomSelect } from '../ui/index.ts';
+import { PlusIcon, UserIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, AnnotationIcon, PaperclipIcon, NoteIcon, ListIcon, LocationIcon, SunIcon, MoonIcon, FlameIcon, PencilIcon, CloseIcon, StreakFlameIcon, FolderIcon, TargetIcon, TimerIcon, TaskTimePicker, SettingsSwitch, uiText, taskUrgencyLevels, ListDatePicker, ListDeleteDialog, CustomSelect } from '../ui/index.ts';
 import { SpaceDeletionDialog } from '../workspace/navigation/SpaceDeletionDialogs.tsx';
 import { ArchiveSpaceDialog, SpaceArchiveListDialog } from '../workspace/navigation/SpaceArchiveDialogs.tsx';
 import { originalSpace } from '../workspace/navigation/personalSpaces.ts';
@@ -15,7 +15,7 @@ import type { Note } from '../workspace/types.ts';
 
 const sections = [['principles', 'Правила'], ['colors', 'Цвета'], ['type', 'Типографика'], ['geometry', 'Размеры'], ['icons', 'Иконки'], ['buttons', 'Кнопки'], ['motion', 'Анимации'], ['blocks', 'Блоки'], ['home-widgets', 'Виджеты'], ['copy', 'Тексты']];
 const palette = [['bg', 'Фон страницы'], ['surface', 'Поверхность'], ['text', 'Основной текст'], ['muted', 'Вторичный текст'], ['border', 'Граница'], ['hover', 'Наведение']];
-const icons: Array<[string, React.ComponentType<any>]> = [['PlusIcon', PlusIcon], ['StarIcon', StarIcon], ['FlagIcon', FlagIcon], ['AnnotationIcon', AnnotationIcon], ['PaperclipIcon', PaperclipIcon], ['NoteIcon', NoteIcon], ['ListIcon', ListIcon], ['LocationIcon', LocationIcon], ['UserIcon', UserIcon], ['SettingsIcon', SettingsIcon], ['SunIcon', SunIcon], ['MoonIcon', MoonIcon], ['FlameIcon', FlameIcon], ['CloseIcon', CloseIcon], ['StreakFlameIcon', StreakFlameIcon], ['FolderIcon', FolderIcon], ['TargetIcon', TargetIcon], ['TimerIcon', TimerIcon]];
+const icons: Array<[string, React.ComponentType<any>]> = [['PlusIcon', PlusIcon], ['StarIcon', StarIcon], ['FlagIcon', FlagIcon], ['AnnotationIcon', AnnotationIcon], ['PaperclipIcon', PaperclipIcon], ['NoteIcon', NoteIcon], ['ListIcon', ListIcon], ['LocationIcon', LocationIcon], ['UserIcon', UserIcon], ['SettingsIcon', SettingsIcon], ['SunIcon', SunIcon], ['MoonIcon', MoonIcon], ['FlameIcon', FlameIcon], ['PencilIcon', PencilIcon], ['CloseIcon', CloseIcon], ['StreakFlameIcon', StreakFlameIcon], ['FolderIcon', FolderIcon], ['TargetIcon', TargetIcon], ['TimerIcon', TimerIcon]];
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return <section id={id} className="design-library__section"><h2>{title}</h2>{children}</section>;
@@ -33,6 +33,8 @@ function ToolbarPreview() {
   const [date, setDate] = useState<string | null>(null);
   const [deadline, setDeadline] = useState<string | null>(null);
   const [repeat, setRepeat] = useState<string | null>(null);
+  const [time, setTime] = useState('');
+  const [duration, setDuration] = useState('');
   const [flag, setFlag] = useState(false);
   const toggle = (name: string) => setActive((current) => current === name ? null : name);
   const toggleMore = () => { setMore((current) => !current); setActive(null); };
@@ -58,7 +60,17 @@ function ToolbarPreview() {
           </div>
         </div>
         <div className="flag-picker"><button type="button" className={`list-option-button task-create-property-button${flag ? ' is-selected' : ''}`} aria-label={uiText.task.flag} aria-expanded={false} onClick={() => setFlag((current) => !current)}><FlagIcon color={flag ? 'blue' : undefined} /><span className="flag-picker__selected-label">{uiText.task.flag}</span></button></div>
-        <div className="list-creator__date"><ListDatePicker value={date} deadline={deadline} repeat={repeat} open={active === 'date'} onOpenChange={(open: boolean) => setActive(open ? 'date' : null)} onChange={(value: string | null) => { setDate(value); if (value) setDeadline(null); }} onDeadlineChange={(value: string | null) => { setDeadline(value); if (value) setDate(null); }} onRepeatChange={setRepeat} /></div>
+        <div className="list-creator__date"><ListDatePicker value={date} deadline={deadline} repeat={repeat} open={active === 'date'} onOpenChange={(open: boolean) => setActive(open ? 'date' : null)} onChange={value => {
+          setDate(value);
+          if (value) setDeadline(null);
+          else if (!deadline) { setTime(''); setDuration(''); }
+        }} onDeadlineChange={value => {
+          setDeadline(value);
+          if (value) setDate(null);
+          else if (!date) { setTime(''); setDuration(''); }
+        }} onRepeatChange={setRepeat} /></div>
+        {(date || deadline) && <TaskTimePicker time={time} duration={duration} open={active === 'time'}
+          onOpen={open => setActive(open ? 'time' : null)} onTime={setTime} onDuration={setDuration} />}
       </div>
     </div>
   </div>;

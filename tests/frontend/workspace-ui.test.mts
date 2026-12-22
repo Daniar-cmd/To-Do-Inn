@@ -193,10 +193,11 @@ test('workspace components render safely and guard editing/deletion event handle
     const decorated = renderToStaticMarkup(React.createElement(ListTask, { task: {
       id: 3, title: 'Название', is_important: true, is_completed: false,
       flag: { name: 'Метка', color: 'green' }, due_date: '2026-11-02', urgency: 3,
-      location: 'Офис', description: 'а'.repeat(70),
+      location: 'Офис', description: 'а'.repeat(70), scheduled_time: '10:20:00', duration_minutes: 80,
     } }));
     const line = decorated.match(/<div class="task-list-card__task-line">([\s\S]*?)<\/div>/)?.[1];
     assert.ok(line);
+    assert.match(line, /dateTime="10:20:00">10:20<\/time>/);
     const taskLine = ['Название', 'Метка', 'datetime="2026-11-02"', '!!!', 'Офис'].map(marker => line.toLowerCase().indexOf(marker.toLowerCase()));
     assert.ok(taskLine.every((position, index) => position >= 0 && (index === 0 || taskLine[index - 1] < position)));
     assert.ok(decorated.indexOf('task-list-card__task-important') < decorated.indexOf('task-list-card__task-control'));
@@ -206,9 +207,10 @@ test('workspace components render safely and guard editing/deletion event handle
     const deadlineHtml = renderToStaticMarkup(React.createElement(ListTask, { task: {
       id: 4, title: 'Срок', is_completed: false, deadline: '2026-11-02', urgency: 1,
     } }));
-    assert.match(deadlineHtml, /class="task-list-card__due-date is-deadline"[^>]*aria-label="Дедлайн: 02\.11\.26"[^>]*>[\s\S]*?02\.11\.26<\/time>/);
-    assert.match(deadlineHtml, /<svg aria-hidden="true" viewBox="0 0 24 24"[^>]*>[\s\S]*?<\/svg>02\.11\.26/);
-    assert.doesNotMatch(deadlineHtml, /Дата:|Дедлайн: 02\.11\.2026/);
+    assert.match(decorated, /dateTime="2026-11-02">02\.11\.2026<\/time>/);
+    assert.match(deadlineHtml, /class="task-list-card__due-date is-deadline"[^>]*aria-label="Дедлайн: 02\.11\.2026"[^>]*>[\s\S]*?02\.11\.2026<\/time>/);
+    assert.match(deadlineHtml, /<svg aria-hidden="true" viewBox="0 0 24 24"[^>]*>[\s\S]*?<\/svg>02\.11\.2026/);
+    assert.doesNotMatch(deadlineHtml, /Дата:/);
     await t.test('task property badges and important star are hidden while editing the title', () => {
       let stage = 0;
       function Probe() {

@@ -126,7 +126,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     sql(`UPDATE tasks SET created_at = '${week}T00:00:00Z'::timestamptz - interval '14 days' WHERE id = ${recurring.id}`);
     const calendar = await query(200, homeQuery(board.id));
     assert.deepEqual(calendar.events.find(item => item.id === recurring.id), {
-        id: recurring.id, title: recurring.title, date: dueDate, time: '10:05:00', is_deadline: false,
+        id: recurring.id, title: recurring.title, date: dueDate, time: '10:05:00', duration_minutes: null, is_deadline: false,
         board_id: board.id, board_name: 'Updated workspace', description: 'Calendar annotation', list_theme: 'violet',
     });
     assert.ok(calendar.event_count > 0);
@@ -140,11 +140,19 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     nextGridStart.setUTCDate(1 - daysBeforeNextMonth);
     assert.equal(nextCalendar.events.some(item => item.id === recurring.id), dueDate >= nextGridStart.toISOString().slice(0, 10));
     const nextMonthTitle = 'Calendar next month';
-    const { task: futureTask } = await post(201, 'create_task', { list_id: target.id, title: nextMonthTitle, deadline: nextMonth, scheduled_time: '13:00', location: 'Office' });
+    const { task: futureTask } = await post(201, 'create_task', { list_id: target.id, title: nextMonthTitle, deadline: nextMonth, scheduled_time: '13:00', duration_minutes: 45 });
+    assert.equal(futureTask.duration_minutes, 45);
+    assert.equal(futureTask.location, null);
     const followingCalendar = await query(200, homeQuery(board.id, nextMonth));
     assert.ok(followingCalendar.events.some(event => event.id === futureTask.id && event.date === nextMonth && event.is_deadline && event.time === '13:00:00'));
     assert.ok((await query(200, homeQuery(board.id))).events.some(event => event.id === futureTask.id));
     sql(`UPDATE tasks SET deadline = DATE '2027-03-14' WHERE id = ${futureTask.id}`);
+    const weekMove = { task_id: futureTask.id, title: 'Stale title', calendar_deadline: true,
+        calendar_week_source: '2027-03-14', calendar_date: '2027-03-12' };
+    await post(422, 'update_task', { ...weekMove, calendar_date: '2027-03-15' });
+    await post(200, 'update_task', weekMove);
+    await post(409, 'update_task', weekMove);
+    await post(200, 'update_task', { ...weekMove, calendar_week_source: '2027-03-12', calendar_date: '2027-03-14' });
     const shortMonth = await query(200, homeQuery(board.id, '2027-02-01'));
     assert.ok(shortMonth.events.some(event => event.id === futureTask.id && event.date === '2027-03-14'));
     sql(`UPDATE tasks SET deadline = DATE '2027-03-15' WHERE id = ${futureTask.id}`);
@@ -152,10 +160,24 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     await call(endpoint, 404, { action: 'update_task', task_id: futureTask.id, title: 'Foreign edit',
         calendar_date: nextMonth, calendar_deadline: true }, foreignCsrf, foreign);
     await post(200, 'update_task', { task_id: futureTask.id, title: 'Updated calendar deadline',
-        description: 'Updated annotation', calendar_date: nextMonth, calendar_deadline: true, scheduled_time: '14:00' });
+        description: 'Updated annotation', calendar_date: nextMonth, calendar_deadline: true, scheduled_time: '14:00', duration_minutes: 90 });
     const updatedDeadline = (await query(200, homeQuery(board.id, nextMonth))).events.find(event => event.id === futureTask.id);
     assert.deepEqual(updatedDeadline, { ...followingCalendar.events.find(event => event.id === futureTask.id),
-        title: 'Updated calendar deadline', description: 'Updated annotation', time: '14:00:00' });
+        title: 'Updated calendar deadline', description: 'Updated annotation', time: '14:00:00', duration_minutes: 90 });
+    await post(200, 'update_task', { task_id: futureTask.id, title: 'Updated calendar deadline', scheduled_time: null });
+    const allDayDeadline = (await query(200, homeQuery(board.id, nextMonth))).events.find(event => event.id === futureTask.id);
+    assert.equal(allDayDeadline.time, null);
+    assert.equal(allDayDeadline.duration_minutes, null);
+    await post(422, 'create_task', { list_id: target.id, due_date: dueDate, title: 'Duration without start', duration_minutes: 30 });
+    const fullEdit = { task_id: futureTask.id, edit_properties: true, title: 'Edited in composer',
+        description: 'Edited annotation', is_important: true, urgency: 3, location: 'Office',
+        new_flag_name: 'Calendar edit', flag_id: null, due_date: nextMonth, deadline: null,
+        scheduled_time: '09:15', duration_minutes: 45, repeat_interval: null };
+    await call(endpoint, 404, { action: 'update_task', ...fullEdit }, foreignCsrf, foreign);
+    await post(200, 'update_task', fullEdit);
+    const editedEvent = (await query(200, homeQuery(board.id, nextMonth))).events.find(event => event.id === futureTask.id);
+    assert.deepEqual(editedEvent, { ...allDayDeadline, title: fullEdit.title, description: fullEdit.description,
+        is_deadline: false, time: '09:15:00', duration_minutes: 45 });
     await post(409, 'delete_task', { task_id: futureTask.id });
     await post(200, 'delete_task', { task_id: futureTask.id, calendar_delete: true });
     assert.ok(!(await query(200, homeQuery(board.id, nextMonth))).events.some(event => event.id === futureTask.id));

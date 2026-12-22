@@ -4,8 +4,10 @@ import { updateWorkspace } from '../api.ts';
 import { AnnotationIcon, FlagIcon, LocationIcon, PlusIcon, StarIcon } from '../ui/icons.tsx';
 import { taskUrgencyLevels, uiText } from '../ui/text.ts';
 import { ListDatePicker } from './ListDatePicker.tsx';
+import { TaskTimePicker } from './TaskTimePicker.tsx';
+import { isTaskDurationValid } from './taskTime.ts';
 import { TaskBadges } from './TaskBadges.tsx';
-import type { Flag, List } from './types.ts';
+import type { Flag, List, Task } from './types.ts';
 
 export function useTaskComposer({
   list, flags, csrfToken, onChange, onFlagCreated, anchorRef, error, setError, destination, inboxBoardId, returnFocusRef,
@@ -26,6 +28,7 @@ export function useTaskComposer({
   archived?: boolean;
 }) {
   const composerId = list?.id ?? 'calendar';
+  const [editing, setEditing] = useState<{ task: Task; boardId: number }>();
   const [taskName, setTaskName] = useState('');
   const [calendarDay, setCalendarDay] = useState<string | null>(null);
   const [taskDescription, setTaskDescription] = useState('');
@@ -36,6 +39,9 @@ export function useTaskComposer({
   const [taskNewFlagName, setTaskNewFlagName] = useState('');
   const [taskDueDate, setTaskDueDate] = useState<string | null>(null);
   const [taskLocation, setTaskLocation] = useState('');
+  const [taskTime, setTaskTime] = useState('');
+  const [taskDuration, setTaskDuration] = useState('');
+  const [taskTimeOpen, setTaskTimeOpen] = useState(false);
   const [taskDeadline, setTaskDeadline] = useState<string | null>(null);
   const [taskRepeat, setTaskRepeat] = useState<string | null>(null);
   const [taskLocationOpen, setTaskLocationOpen] = useState(false);
@@ -52,9 +58,21 @@ export function useTaskComposer({
   const taskOptionsRef = useRef<HTMLDivElement | null>(null);
   const draftFlag = taskNewFlagName.trim()
     ? { name: taskNewFlagName.trim(), color: 'blue' }
-    : flags.find((flag) => String(flag.id) === String(taskFlagId));
+    : flags.find((flag) => String(flag.id) === String(taskFlagId))
+      ?? (editing?.task.flag?.id === taskFlagId ? editing.task.flag : undefined);
+
+  const hasTaskDate = Boolean(taskDueDate || taskDeadline);
+  const validDuration = isTaskDurationValid(taskDuration);
+
+  function clearTime() {
+    setTaskTime('');
+    setTaskDuration('');
+    setTaskTimeOpen(false);
+  }
 
   function resetTaskDraft() {
+    clearTime();
+    setEditing(undefined);
     setTaskName('');
     setTaskDescription('');
     setTaskImportant(false);
@@ -74,12 +92,13 @@ export function useTaskComposer({
   }
 
   function closeTaskPropertyPopovers(except: string | null = null) {
-    const keepOptionsOpen = ['options', 'urgency', 'annotation', 'location', 'flag', 'date'].includes(except ?? '');
+    const keepOptionsOpen = ['options', 'urgency', 'annotation', 'location', 'flag', 'date', 'time'].includes(except ?? '');
     if (!keepOptionsOpen) setTaskMoreOptionsOpen(false);
     if (except !== 'urgency') setTaskUrgencyOpen(false);
     if (except !== 'location') setTaskLocationOpen(false);
     if (except !== 'flag') setTaskFlagOpen(false);
     if (except !== 'date') setTaskDateOpen(false);
+    if (except !== 'time') setTaskTimeOpen(false);
   }
 
   function toggleTaskOptions() {
@@ -137,29 +156,33 @@ export function useTaskComposer({
   }, [taskEntryOpen, isFullscreen, returnFocusRef]);
 
   useEffect(() => {
-    if (!taskMoreOptionsOpen && !taskFlagOpen && !taskDateOpen) return undefined;
+    if (!taskMoreOptionsOpen && !taskFlagOpen && !taskDateOpen && !taskTimeOpen) return undefined;
     function closeTaskOptions(event: PointerEvent) {
       if (taskOptionsRef.current?.contains(event.target as Node)) return;
       closeTaskPropertyPopovers();
     }
     document.addEventListener('pointerdown', closeTaskOptions);
     return () => document.removeEventListener('pointerdown', closeTaskOptions);
-  }, [taskMoreOptionsOpen, taskFlagOpen, taskDateOpen]);
+  }, [taskMoreOptionsOpen, taskFlagOpen, taskDateOpen, taskTimeOpen]);
 
   async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const targetBoardId = list?.board_id ?? inboxBoardId;
-    if (targetBoardId === undefined || !taskName.trim() || addingTaskRef.current) return;
+    const targetBoardId = editing?.boardId ?? list?.board_id ?? inboxBoardId;
+    if (targetBoardId === undefined || !taskName.trim() || !validDuration || addingTaskRef.current) return;
     addingTaskRef.current = true;
     setAddingTask(true);
     try {
       const result = await updateWorkspace({
-        action: 'create_task', ...(list ? { list_id: list.id } : { inbox_board_id: inboxBoardId, inbox_calendar_day: calendarDay }), title: taskName.trim(),
+        ...(editing ? { action: 'update_task', task_id: editing.task.id, edit_properties: true }
+          : { action: 'create_task', ...(list ? { list_id: list.id } : { inbox_board_id: inboxBoardId, inbox_calendar_day: calendarDay }) }),
+        title: taskName.trim(),
         description: taskDescription.trim(), is_important: taskImportant, urgency: taskUrgency,
         flag_id: taskFlagId || null, new_flag_name: taskNewFlagName.trim(), due_date: taskDueDate,
         location: taskLocation.trim() || null, deadline: taskDeadline, repeat_interval: taskRepeat,
+        scheduled_time: (hasTaskDate || editing && taskLocation.trim()) && taskTime ? taskTime : null,
+        duration_minutes: hasTaskDate && taskTime && taskDuration ? Number(taskDuration) : null,
       }, csrfToken);
-      if (result.task.flag) onFlagCreated({ ...result.task.flag, board_id: targetBoardId });
+      if (result.task?.flag) onFlagCreated({ ...result.task.flag, board_id: targetBoardId });
       resetTaskDraft();
       setTaskEntryOpen(false);
       await onChange(targetBoardId);
@@ -168,18 +191,45 @@ export function useTaskComposer({
   }
 
 
-  function openForDate(day: string | null) {
+  function openForDate(day: string | null, schedule?: { start: string; duration: number }) {
     setError('');
     resetTaskDraft();
     setTaskDueDate(day);
     setCalendarDay(day);
+    if (schedule) {
+      setTaskTime(schedule.start);
+      setTaskDuration(String(schedule.duration));
+    }
     setTaskEntryOpen(true);
   }
+
+  function openForEdit(task: Task, boardId: number) {
+    setError('');
+    resetTaskDraft();
+    setEditing({ task, boardId });
+    setTaskName(task.title);
+    setTaskDescription(task.description);
+    setTaskImportant(task.is_important);
+    setTaskUrgency(task.urgency);
+    setTaskFlagId(task.flag?.id ?? '');
+    setTaskDueDate(task.due_date);
+    setTaskDeadline(task.deadline);
+    setTaskLocation(task.location ?? '');
+    setTaskRepeat(task.repeat_interval ?? null);
+    setTaskTime(task.scheduled_time?.slice(0, 5) ?? '');
+    setTaskDuration(task.duration_minutes?.toString() ?? '');
+    setTaskDescriptionOpen(!!task.description);
+    setTaskEntryOpen(true);
+  }
+
+  const submitLabel = editing
+    ? addingTask ? uiText.feedback.saving : uiText.actions.save
+    : addingTask ? 'Добавляем…' : 'Добавить';
 
   const taskComposer = !archived && taskEntryOpen && createPortal(<div className={isFullscreen ? 'task-create-overlay is-inline' : 'workspace-shell task-create-overlay'} data-theme={anchorRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme || 'light'} onMouseDown={(event) => {
     if (event.target === event.currentTarget) closeTaskComposer();
   }}>
-    <form className={`task-create-dialog${isFullscreen ? ' task-create-dialog--inline' : ''}`} role="dialog" aria-modal={isFullscreen ? undefined : true} aria-label="Добавить новую задачу" onSubmit={addTask} onKeyDown={(event) => {
+    <form className={`task-create-dialog${isFullscreen ? ' task-create-dialog--inline' : ''}`} role="dialog" aria-modal={isFullscreen ? undefined : true} aria-label={editing ? "Редактировать задачу" : "Добавить новую задачу"} onSubmit={addTask} onKeyDown={(event) => {
       if (event.key === 'Tab') {
         if (isFullscreen) return;
         const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
@@ -190,14 +240,14 @@ export function useTaskComposer({
         else if (!event.shiftKey && index === controls.length - 1) { event.preventDefault(); controls[0]?.focus(); }
       }
     }}>
-      {!isFullscreen && <h2 className="task-create-dialog__mobile-title">Новая задача</h2>}
+      {!isFullscreen && <h2 className="task-create-dialog__mobile-title">{editing ? "Редактировать задачу" : "Новая задача"}</h2>}
       <div className="task-create-dialog__name-row">
         <button className="task-create-close" type="button" aria-label="Закрыть создание задачи" title="Закрыть" disabled={addingTask} onClick={closeTaskComposer}><PlusIcon /></button>
          <div className="task-create-dialog__inline-field">
             <span className="task-create-dialog__input-wrap"><span className="task-create-dialog__input-measure" aria-hidden="true">{taskName ? `${taskName} ` : 'Что нужно сделать?'}</span><input ref={taskEntryRef} aria-label="Название новой задачи" placeholder="Что нужно сделать?" enterKeyHint="done" maxLength={240} value={taskName} disabled={addingTask} onChange={(event) => setTaskName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent?.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /></span>
-           <TaskBadges flag={draftFlag} dueDate={taskDueDate} deadline={taskDeadline} urgency={taskUrgency} location={taskLocation.trim()} />
+           <TaskBadges flag={draftFlag} dueDate={taskDueDate} deadline={taskDeadline} urgency={taskUrgency} location={taskLocation.trim()} time={taskTime} />
          </div>
-         <button className="task-create-dialog__submit" type="submit" aria-label="Добавить задачу" disabled={addingTask || !taskName.trim() || !(list || inboxBoardId)}><span className="task-create-dialog__submit-label">{addingTask ? 'Добавляем…' : 'Добавить'}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L19 7" /></svg></button>
+         <button className="task-create-dialog__submit" type="submit" aria-label={editing ? uiText.actions.save : "Добавить задачу"} disabled={addingTask || !taskName.trim() || !validDuration || !(editing || list || inboxBoardId)}><span className="task-create-dialog__submit-label">{submitLabel}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L19 7" /></svg></button>
       </div>
       <div ref={taskOptionsRef} className="task-create-dialog__options">
          {taskDescriptionOpen && <div id={`task-annotation-${composerId}`} className="task-create-dialog__description"><textarea rows={2} aria-label="Текст аннотации" maxLength={2000} placeholder="Напишите аннотацию" value={taskDescription} onChange={(event) => setTaskDescription(event.target.value)} /></div>}
@@ -275,8 +325,21 @@ export function useTaskComposer({
           <div className="list-creator__date"><ListDatePicker value={taskDueDate} open={taskDateOpen} onOpenChange={(open: boolean) => {
             if (open) closeTaskPropertyPopovers('date');
             setTaskDateOpen(open);
-           }} onChange={(date: string | null) => { setTaskDueDate(date); if (date) setTaskDeadline(null); }} deadline={taskDeadline} onDeadlineChange={(date: string | null) => { setTaskDeadline(date); if (date) setTaskDueDate(null); }} repeat={taskRepeat} onRepeatChange={setTaskRepeat} label="Дата" /></div>
-          {destination && <div className="task-create-property" onPointerDown={() => closeTaskPropertyPopovers('options')}>{destination(addingTask)}</div>}
+           }} onChange={date => {
+             setTaskDueDate(date);
+             if (date) setTaskDeadline(null);
+             else if (!taskDeadline) clearTime();
+           }} deadline={taskDeadline} onDeadlineChange={date => {
+             setTaskDeadline(date);
+             if (date) setTaskDueDate(null);
+             else if (!taskDueDate) clearTime();
+           }} repeat={taskRepeat} onRepeatChange={setTaskRepeat} label="Дата" /></div>
+          {hasTaskDate && <TaskTimePicker time={taskTime} duration={taskDuration} disabled={addingTask}
+            open={taskTimeOpen} onOpen={open => {
+              if (open) closeTaskPropertyPopovers('time');
+              setTaskTimeOpen(open);
+            }} onTime={setTaskTime} onDuration={setTaskDuration} />}
+          {!editing && destination && <div className="task-create-property" onPointerDown={() => closeTaskPropertyPopovers('options')}>{destination(addingTask)}</div>}
          </div>
       </div>
     </form>
@@ -284,5 +347,5 @@ export function useTaskComposer({
   </div>, isFullscreen ? taskInlineComposerRef.current || document.body : anchorRef.current?.closest('.workspace-shell') ?? document.body);
 
   return { taskName, setTaskName, addingTask, taskEntryOpen, setTaskEntryOpen,
-    taskTriggerRef, taskInlineComposerRef, addTask, taskComposer, openForDate };
+    taskTriggerRef, taskInlineComposerRef, addTask, taskComposer, openForDate, openForEdit };
 }
