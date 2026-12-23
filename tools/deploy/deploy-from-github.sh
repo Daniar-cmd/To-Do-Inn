@@ -50,7 +50,9 @@ cp public/favicon.svg "$work/release/public/"
 install -d -m 0700 "$backups"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 tar -C "$root/releases" -czf "$backups/release-before-$stamp.tar.gz" "$(basename "$previous")"
-runuser -u postgres -- pg_dump --format=custom todo_inn > "$work/database.dump"
+database_name=$(sed -n 's/^ConnectionStrings__Workspace=.*Database=\([^;]*\).*/\1/p' /etc/todo-inn/aspnet.env)
+[[ $database_name =~ ^[A-Za-z0-9_]+$ ]] || { echo 'Workspace database name is missing or invalid' >&2; exit 1; }
+runuser -u postgres -- pg_dump --format=custom --dbname="$database_name" > "$work/database.dump"
 mv "$work/database.dump" "$backups/database-before-$stamp.dump"
 chmod 0600 "$backups"/*-before-"$stamp".*
 pg_restore --list "$backups/database-before-$stamp.dump" >/dev/null
@@ -62,7 +64,10 @@ find "$release" -type f -exec chmod 0644 {} +
 chmod 0755 "$release/api/Workspace.Api"
 printf '%s\n' "$commit" > "$release/commit.txt"
 
-( set -a; source /etc/todo-inn/aspnet.env; cd "$release/api"; ./Workspace.Api schema:migrate )
+systemd-run --quiet --wait --pipe --collect \
+    -p EnvironmentFile=/etc/todo-inn/aspnet.env \
+    -p 'Environment=DOTNET_ENVIRONMENT=Production ASPNETCORE_ENVIRONMENT=Production PublicApi__Enabled=true PublicApi__SessionKeyDirectory=/var/lib/todo-inn/keys' \
+    "$release/api/Workspace.Api" schema:migrate
 ln -s "$release" "$root/current.next"
 mv -Tf "$root/current.next" "$root/current"
 switched=1
