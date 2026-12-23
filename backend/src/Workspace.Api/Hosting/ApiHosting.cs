@@ -86,8 +86,6 @@ internal sealed class ApiHosting
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<PasswordRecovery>();
             builder.Services.AddSingleton<PreviewMail>();
-            builder.Services.AddHttpClient(PreviewMail.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
             builder.Services.AddAuthentication().AddCookie(AuthPreviewIdentity.Scheme, options =>
             {
                 options.Cookie.Name = publicApi ? "__Host-todo_inn_auth" : "todo_inn_dotnet_preview_auth";

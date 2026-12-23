@@ -1,14 +1,13 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Mail;
+using System.Net.Mime;
 using System.Text.RegularExpressions;
 using Workspace.Api.Features.Accounts.Auth.Login;
 
 namespace Workspace.Api.Infrastructure.Mail;
 
-internal sealed class PreviewMail(IHttpClientFactory clients, IConfiguration configuration, ILogger<PreviewMail> logger)
+internal sealed class PreviewMail(IConfiguration configuration, ILogger<PreviewMail> logger)
 {
-    internal const string ClientName = "Resend";
     private static readonly Lazy<string> Logo = new(() =>
     {
         using var logo = Open("logo.png");
@@ -62,39 +61,72 @@ internal sealed class PreviewMail(IHttpClientFactory clients, IConfiguration con
     private async Task<bool> Send(string email, string subject, Lazy<(string Html, string Text)> template,
         Dictionary<string, string> values, CancellationToken cancellation)
     {
-        var apiKey = configuration["Mail:ResendApiKey"];
         var address = configuration["Mail:FromAddress"];
         var name = configuration["Mail:FromName"] ?? "To Do Inn";
-        if (string.IsNullOrWhiteSpace(apiKey) || !LoginEmailEndpoint.IsEmailAddress(address ?? ""))
+        if (!LoginEmailEndpoint.IsEmailAddress(address ?? ""))
             return false;
 
         try
         {
             var from = new MailAddress(address!, name);
             var (html, text) = template.Value;
-            using var client = clients.CreateClient(ClientName);
-            using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-            request.Content = JsonContent.Create(new
-            {
-                from = from.ToString(),
-                to = new[] { email },
-                subject,
-                html = Render(html, values, html: true),
-                text = Render(text, values, html: false),
-                attachments = new[] { new { filename = "logo.png", content = Logo.Value, content_type = "image/png", content_id = "todo-inn-logo" } },
-            });
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
-            if (!response.IsSuccessStatusCode)
-                logger.LogWarning("Mail provider returned HTTP {StatusCode}", (int)response.StatusCode);
-            return response.IsSuccessStatusCode;
+            return await SendWithSmtp(email, subject, from, html, text, values, cancellation);
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or FormatException or ArgumentException
+        catch (Exception exception) when (exception is IOException or FormatException or ArgumentException
+            or SmtpException or InvalidOperationException
             || exception is OperationCanceledException && !cancellation.IsCancellationRequested)
         {
             logger.LogWarning("Email delivery failed: {ErrorType}", exception.GetType().Name);
             return false;
         }
+    }
+
+    private async Task<bool> SendWithSmtp(string email, string subject, MailAddress from, string html, string text,
+        Dictionary<string, string> values, CancellationToken cancellation)
+    {
+        var host = configuration["Mail:Smtp:Host"] ?? "postbox.cloud.yandex.net";
+        var port = configuration.GetValue("Mail:Smtp:Port", 587);
+        var username = configuration["Mail:Smtp:Username"];
+        var password = configuration["Mail:Smtp:Password"];
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password)
+            || string.IsNullOrWhiteSpace(host) || port is < 1 or > 65535)
+            return false;
+
+        var message = new MailMessage
+        {
+            From = from,
+            Subject = subject,
+            SubjectEncoding = System.Text.Encoding.UTF8,
+            BodyEncoding = System.Text.Encoding.UTF8,
+        };
+        message.To.Add(email);
+        var htmlView = AlternateView.CreateAlternateViewFromString(Render(html, values, html: true),
+            System.Text.Encoding.UTF8, MediaTypeNames.Text.Html);
+        using var logoStream = new MemoryStream(Convert.FromBase64String(Logo.Value));
+        var logo = new LinkedResource(logoStream, MediaTypeNames.Image.Png)
+        {
+            ContentId = "todo-inn-logo",
+            TransferEncoding = TransferEncoding.Base64,
+        };
+        htmlView.LinkedResources.Add(logo);
+        message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(Render(text, values, html: false),
+            System.Text.Encoding.UTF8, MediaTypeNames.Text.Plain));
+        message.AlternateViews.Add(htmlView);
+
+        using (message)
+        using (var smtp = new SmtpClient(host, port)
+        {
+            EnableSsl = true,
+            DeliveryMethod = SmtpDeliveryMethod.Network,
+            UseDefaultCredentials = false,
+            Credentials = new NetworkCredential(username, password),
+            Timeout = 15000,
+        })
+        {
+            cancellation.ThrowIfCancellationRequested();
+            await smtp.SendMailAsync(message, cancellation);
+        }
+        return true;
     }
 
     private static string GreetingSuffix(string name) => name.Length == 0 ? "" : " " + name;
