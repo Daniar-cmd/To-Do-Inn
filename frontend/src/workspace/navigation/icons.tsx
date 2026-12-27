@@ -1,6 +1,6 @@
-import { FlagIcon, FolderIcon, PlusIcon, SettingsIcon, StarIcon, UserIcon } from '../../ui/icons.tsx';
+import { PencilIcon, FlagIcon, FolderIcon, PlusIcon, SettingsIcon, StarIcon, UserIcon } from '../../ui/icons.tsx';
 
-const sharedIcons = { boards: FolderIcon, flag: FlagIcon, plus: PlusIcon, settings: SettingsIcon, star: StarIcon, user: UserIcon };
+const sharedIcons = { edit: PencilIcon, boards: FolderIcon, flag: FlagIcon, plus: PlusIcon, settings: SettingsIcon, star: StarIcon, user: UserIcon };
 
 const paths = {
   home: 'm2.5 11 9.5-8 9.5 8M5.5 9v11h4v-6h5v6h4V9',

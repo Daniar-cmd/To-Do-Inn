@@ -79,7 +79,7 @@ workspace_fingerprint() {
             --exclude-table-data=public.user_flags --exclude-table-data=public.boards --exclude-table-data=public.tasks \
             | awk '$1 != "\\restrict" && $1 != "\\unrestrict"'
         psql -X -Atc "SELECT to_jsonb(b) - 'personal_space_id' FROM boards b ORDER BY id"
-        psql -X -Atc "SELECT to_jsonb(t) - 'duration_minutes' FROM tasks t ORDER BY id"
+        psql -X -Atc "SELECT to_jsonb(t) - 'duration_minutes' - 'parent_task_id' FROM tasks t ORDER BY id"
     } | shasum -a 256
 }
 psql -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO user_flags (board_id, user_id, name)
@@ -103,13 +103,13 @@ fi
 rg -q 'The public schema is not empty' "$scratch/duplicate.log"
 
 export TODO_INN_SMOKE_MAIL="$scratch/mail.jsonl" TODO_INN_SMOKE_SESSION="$scratch/session.json"
-export Mail__ResendApiKey=local-smoke-test Mail__FromAddress=sender@example.test
+export Mail__Smtp__Host=127.0.0.1 Mail__Smtp__Username=local-smoke Mail__Smtp__Password=local-smoke Mail__FromAddress=sender@example.test
 export Mail__FrontendUrl=http://127.0.0.1:5173
 start_api() {
     HTTPS_PROXY=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 NO_PROXY= no_proxy= \
         dotnet tests/backend/Workspace.Api.LocalSmoke/bin/Debug/net10.0/Workspace.Api.LocalSmoke.dll >> "$scratch/api.log" 2>&1 &
     api_pid=$!
-    for attempt in {1..30}; do
+    for attempt in {1..150}; do
         kill -0 "$api_pid"
         if curl -fsS --max-time 1 "$ASPNETCORE_URLS/ready" >/dev/null 2>&1; then return; fi
         sleep 0.2
@@ -134,7 +134,7 @@ const server = await createServer({
 await server.listen();
 JS
 vite_pid=$!
-for attempt in {1..30}; do
+for attempt in {1..150}; do
     kill -0 "$vite_pid"
     if curl -fsS --max-time 1 "$TODO_INN_SMOKE_ORIGIN/" >/dev/null 2>&1; then break; fi
     sleep 0.2

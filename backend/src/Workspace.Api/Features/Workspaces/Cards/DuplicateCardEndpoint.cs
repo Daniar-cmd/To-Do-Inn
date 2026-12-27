@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Npgsql;
+using Workspace.Api.Features.Workspaces.Tasks;
 
 namespace Workspace.Api.Features.Workspaces.Cards;
 
@@ -91,6 +92,7 @@ internal static partial class DuplicateCardEndpoint
                 tasks.Parameters.AddWithValue("old_series", oldSeries.ToArray());
                 tasks.Parameters.AddWithValue("new_series", oldSeries.Select(_ => Guid.NewGuid()).ToArray());
                 await tasks.ExecuteNonQueryAsync(cancellation);
+                await TaskHierarchyCopy.RemapParents(connection, transaction, id.Value, duplicateId, cancellation);
             }
             await transaction.CommitAsync(cancellation);
             return Results.Json(new { success = true, data = new { item_id = duplicateId, name = copyName } }, statusCode: 201);
@@ -159,6 +161,6 @@ internal static partial class DuplicateCardEndpoint
             t.description, t.is_important, t.flag_id, t.due_date, t.location, t.scheduled_time, t.duration_minutes, t.is_urgent,
             t.deadline, t.urgency, t.repeat_interval, series.new_id, t.repeat_anchor_date, t.repeat_sequence
         FROM tasks t LEFT JOIN series_map series ON series.old_id = t.repeat_series_id
-        WHERE t.list_id = @source
+        WHERE t.list_id = @source ORDER BY t.sort_order, t.id
         """;
 }

@@ -147,7 +147,8 @@ internal static partial class WorkspaceReadEndpoint
             LEFT JOIN workspace_board_flags f ON f.id = l.flag_id AND f.board_id = l.board_id
         ), task_rows AS NOT MATERIALIZED (
             SELECT t.id, t.list_id, t.title, t.sort_order, l.board_id, t.is_important, t.flag_id, jsonb_build_object(
-                'id', t.id, 'list_id', t.list_id, 'title', t.title, 'is_completed', t.is_completed,
+                'id', t.id, 'list_id', t.list_id, 'parent_task_id', t.parent_task_id,
+                'title', t.title, 'is_completed', t.is_completed,
                 'description', t.description, 'is_important', t.is_important, 'urgency', t.urgency,
                 'due_date', t.due_date::text, 'deadline', t.deadline::text,
                 'location', t.location, 'scheduled_time', t.scheduled_time::text, 'duration_minutes', t.duration_minutes,

@@ -232,6 +232,29 @@ test('workspace components render safely and guard editing/deletion event handle
       assert.equal(stage, 2);
     });
 
+    await t.test('task drag handle opens the ordered action menu on click', () => {
+      const previousWindow = testGlobals.window;
+      testGlobals.window = { innerHeight: 1000 };
+      let stage = 0;
+      function Probe() {
+        const nodes = elements(ListTask({ task: { id: 21, list_id: 7, title: 'Prepare', is_completed: false },
+          csrfToken: 'csrf', onToggle() {}, onChange() {}, onDelete() {}, moveTargets: [{ id: 8, board_id: 1, name: 'Next' }] }));
+        if (stage++ === 0) nodes.find(node => node.props['aria-label'] === 'Действия задачи «Prepare»').props.onClick({ currentTarget: { dataset: {}, getBoundingClientRect: () => ({ bottom: 100 }) } });
+        else {
+          const menu = nodes.find(node => node.props.className === 'task-list-card__menu task-list-card__task-action-menu');
+          assert.ok(menu);
+          const labels = elements(menu).filter(node => node.type === 'button').map(node => node.props.children?.[1]).filter(value => typeof value === 'string');
+          assert.deepEqual(labels, ['Редактировать', 'Переименовать', 'Добавить подзадачу', 'Дублировать', 'Переместить', 'Удалить']);
+        }
+        return null;
+      }
+      try { renderToStaticMarkup(React.createElement(Probe)); assert.equal(stage, 2); }
+      finally {
+        if (previousWindow === undefined) delete testGlobals.window;
+        else testGlobals.window = previousWindow;
+      }
+    });
+
     await t.test('fullscreen list expands task creation inline instead of opening an overlay', () => {
       const previousDocument = testGlobals.document;
       const previousWindow = testGlobals.window;

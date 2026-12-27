@@ -1,6 +1,6 @@
 {
   "name": "to-do-inn",
-  "version": "1.3.2",
+  "version": "1.5.0",
   "private": true,
   "scripts": {
     "dev": "vite --config vite.config.ts",

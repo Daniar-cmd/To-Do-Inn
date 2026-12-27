@@ -75,7 +75,7 @@ export function WeekEventDetails({ entry, anchor, onEdit, onClose, onOpenTask }:
       <header>
         <h3>{entry.title}</h3>
         <div className="calendar-week__actions">
-          <button type="button" aria-label="Редактировать задачу" title="Редактировать" onClick={onEdit}><PencilIcon /></button>
+          {!entry.is_projected && <button type="button" aria-label="Редактировать задачу" title="Редактировать" onClick={onEdit}><PencilIcon /></button>}
           <button type="button" aria-label="Закрыть окно" title="Закрыть" onClick={onClose}><CloseIcon /></button>
         </div>
       </header>

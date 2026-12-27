@@ -6,7 +6,18 @@ using Workspace.Api.Features.Accounts.Auth.Login;
 
 namespace Workspace.Api.Infrastructure.Mail;
 
-internal sealed class PreviewMail(IConfiguration configuration, ILogger<PreviewMail> logger)
+public interface ISmtpTransport
+{
+    Task SendAsync(SmtpClient client, MailMessage message, CancellationToken cancellation);
+}
+
+internal sealed class SmtpTransport : ISmtpTransport
+{
+    public Task SendAsync(SmtpClient client, MailMessage message, CancellationToken cancellation) =>
+        client.SendMailAsync(message, cancellation);
+}
+
+internal sealed class PreviewMail(IConfiguration configuration, ILogger<PreviewMail> logger, ISmtpTransport transport)
 {
     private static readonly Lazy<string> Logo = new(() =>
     {
@@ -124,7 +135,7 @@ internal sealed class PreviewMail(IConfiguration configuration, ILogger<PreviewM
         })
         {
             cancellation.ThrowIfCancellationRequested();
-            await smtp.SendMailAsync(message, cancellation);
+            await transport.SendAsync(smtp, message, cancellation);
         }
         return true;
     }

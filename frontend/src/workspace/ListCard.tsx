@@ -11,8 +11,8 @@ import { CardSettingsActions } from './CardSettingsActions.tsx';
 import { useTaskComposer } from './useTaskComposer.tsx';
 import type { Board, Flag, List, Task } from './types.ts';
 
-export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange, onDeleted, onFlagCreated, onTogglePin, onMove, onTaskCompletion, dragHandle, isFullscreen = false, archived = false }: {
-  list: List; tasks: Task[]; flags: Flag[]; boards?: Board[]; csrfToken: string;
+export function ListCard({ list, tasks, flags, boards = [], lists = [], csrfToken, onChange, onDeleted, onFlagCreated, onTogglePin, onMove, onTaskCompletion, dragHandle, isFullscreen = false, archived = false }: {
+  list: List; tasks: Task[]; flags: Flag[]; boards?: Board[]; lists?: List[]; csrfToken: string;
   onChange: () => Promise<unknown> | void; onDeleted: (list: List, unavailable?: boolean) => void;
   onFlagCreated: (flag: Flag) => void; onTogglePin: (list: List, pinned: boolean) => Promise<unknown> | void;
   onMove?: (list: List, boardId: number) => Promise<unknown> | void;
@@ -37,6 +37,12 @@ export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange,
   const [creatingFlag, setCreatingFlag] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState<{ id: number; message: string; attempt: number }>();
+  useEffect(() => {
+    if (!warning) return;
+    const timeout = window.setTimeout(() => setWarning(undefined), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [warning]);
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
   const deletingRef = useRef(false);
@@ -44,10 +50,19 @@ export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange,
   const pendingToggles = useRef(new Set<number>());
   const savingDetailsRef = useRef(false);
   const [savingDetails, setSavingDetails] = useState(false);
-  const pending = tasks.filter((task) => !task.is_completed);
-  const completed = tasks.filter((task) => task.is_completed);
+  const taskIds = new Set(tasks.map(task => String(task.id)));
+  const childrenByParent = new Map<string, Task[]>();
+  for (const task of tasks) if (task.parent_task_id) {
+    const key = String(task.parent_task_id);
+    childrenByParent.set(key, [...(childrenByParent.get(key) ?? []), task]);
+  }
+  const groupedTasks = tasks.filter(task => !task.parent_task_id || !taskIds.has(String(task.parent_task_id)))
+    .flatMap(task => [task, ...(childrenByParent.get(String(task.id)) ?? [])]);
+  const pending = groupedTasks.filter((task) => !task.is_completed);
+  const completed = groupedTasks.filter((task) => task.is_completed);
+  const taskMoveTargets = lists.filter(item => String(item.board_id) === String(list.board_id) && String(item.id) !== String(list.id));
   const { taskName, setTaskName, addingTask, taskEntryOpen, setTaskEntryOpen,
-    taskTriggerRef, taskInlineComposerRef, addTask, taskComposer } = useTaskComposer({
+    taskTriggerRef, taskInlineComposerRef, addTask, taskComposer, openForEdit, openForSubtask } = useTaskComposer({
     list, flags, csrfToken, onChange, onFlagCreated, isFullscreen, archived, anchorRef: articleRef, error, setError,
   });
 
@@ -69,6 +84,15 @@ export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange,
 
   async function toggleTask(task: Task) {
     if (pendingToggles.current.has(task.id)) return;
+    const warn = (message: string) => setWarning(previous => ({
+      id: task.id, message, attempt: (previous?.attempt ?? 0) + 1,
+    }));
+    if (!task.is_completed && childrenByParent.get(String(task.id))?.some(child => !child.is_completed)) {
+      warn('Сначала выполните все подзадачи.');
+      return;
+    }
+    setWarning(undefined);
+    setError('');
     pendingToggles.current.add(task.id);
     const isCompleting = !task.is_completed;
     if (isCompleting) {
@@ -80,7 +104,7 @@ export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange,
       if (isCompleting) await new Promise((resolve) => window.setTimeout(resolve, 320));
       await onChange();
     } catch (err) {
-      setError((err as Error).message);
+      warn((err as Error).message);
     } finally {
       pendingToggles.current.delete(task.id);
       if (isCompleting) setAnimatingTasks((current) => {
@@ -166,7 +190,7 @@ export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange,
     setDeletingTask(true);
     setTaskDeleteError('');
     try {
-      await updateWorkspace({ action: 'delete_task', task_id: taskDeleteTarget.id }, csrfToken);
+      await updateWorkspace({ action: 'delete_task', task_id: taskDeleteTarget.id, menu_delete: true }, csrfToken);
       setTaskDeleteTarget(null);
       await onChange();
     } catch (err) {
@@ -199,9 +223,9 @@ export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange,
             {isFullscreen && <div ref={taskInlineComposerRef} className={`task-list-card__inline-composer${taskEntryOpen ? ' is-open' : ''}`} />}
          </div>}
        {pending.length > 0 && <div className="task-list-card__section-label">ЗАДАЧИ</div>}
-        <ul data-list-id={list.id} data-board-id={list.board_id} className={`task-list-card__tasks${completed.length === 0 ? ' has-no-completed' : ''}`}>{pending.map((task) => <ListTask key={task.id} task={task} csrfToken={csrfToken} onToggle={toggleTask} onChange={onChange} onReorder={reorderTask} onDelete={() => { setTaskDeleteTarget(task); setTaskDeleteError(''); }} animating={animatingTasks.has(task.id)} nativeDrag={!dragHandle || isFullscreen} isFullscreen={isFullscreen} />)}</ul>
+        <ul data-list-id={list.id} data-board-id={list.board_id} className={`task-list-card__tasks${completed.length === 0 ? ' has-no-completed' : ''}`}>{pending.map((task) => <ListTask warning={warning?.id === task.id ? warning : undefined} onEdit={item => openForEdit(item, list.board_id)} onAddSubtask={openForSubtask} boardId={list.board_id} moveTargets={taskMoveTargets} readOnly={archived} key={task.id} task={task} csrfToken={csrfToken} onToggle={toggleTask} onChange={onChange} onReorder={reorderTask} onDelete={() => { setTaskDeleteTarget(task); setTaskDeleteError(''); }} animating={animatingTasks.has(task.id)} nativeDrag={!dragHandle || isFullscreen} isFullscreen={isFullscreen} />)}</ul>
        {completed.length > 0 && <ListCardCompleted count={completed.length} expanded={showDone} onToggle={() => setShowDone(value => !value)}>
-         {completed.map((task) => <ListTask key={task.id} task={task} csrfToken={csrfToken} onToggle={toggleTask} onChange={onChange} onReorder={reorderTask} onDelete={() => { setTaskDeleteTarget(task); setTaskDeleteError(''); }} animating={false} nativeDrag={!dragHandle || isFullscreen} isFullscreen={isFullscreen} />)}
+         {completed.map((task) => <ListTask warning={warning?.id === task.id ? warning : undefined} onEdit={item => openForEdit(item, list.board_id)} onAddSubtask={openForSubtask} boardId={list.board_id} moveTargets={taskMoveTargets} readOnly={archived} key={task.id} task={task} csrfToken={csrfToken} onToggle={toggleTask} onChange={onChange} onReorder={reorderTask} onDelete={() => { setTaskDeleteTarget(task); setTaskDeleteError(''); }} animating={false} nativeDrag={!dragHandle || isFullscreen} isFullscreen={isFullscreen} />)}
        </ListCardCompleted>}
       {error && <p role="alert" className="task-list-card__error">{error}</p>}
   </article>
@@ -226,7 +250,8 @@ export function ListCard({ list, tasks, flags, boards = [], csrfToken, onChange,
   {confirmingDelete && <ListDeleteDialog id={`delete-list-title-${list.id}`} title="Переместить список в корзину?" error={error} busy={deleting} confirmLabel="Удалить" onClose={() => setConfirmingDelete(false)} onConfirm={handleDeleteList} theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme}>
     Список и его задачи будут храниться в корзине до её очистки.
   </ListDeleteDialog>}
-  {taskDeleteTarget && <ListDeleteDialog id={`delete-task-title-${taskDeleteTarget.id}`} title="Удалить выполненную задачу?" error={taskDeleteError} busy={deletingTask} confirmLabel="Удалить задачу" onClose={() => setTaskDeleteTarget(null)} onConfirm={handleDeleteTask} theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme}>
+  {taskDeleteTarget && <ListDeleteDialog id={`delete-task-title-${taskDeleteTarget.id}`} title="Удалить задачу?" error={taskDeleteError} busy={deletingTask} confirmLabel="Удалить задачу" onClose={() => setTaskDeleteTarget(null)} onConfirm={handleDeleteTask} theme={articleRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme}>
+    {tasks.some(task => task.parent_task_id === taskDeleteTarget.id) && <p>Подзадачи тоже будут удалены.</p>}
     «{taskDeleteTarget.title}» будет удалена без возможности восстановления. Удалённые задачи не учитываются в продуктивности и общем количестве выполненных задач.
   </ListDeleteDialog>}
   </>;

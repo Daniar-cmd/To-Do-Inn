@@ -124,9 +124,9 @@ export function CreateSpaceDialog({ space, theme = 'light', onCreate, onClose, o
     saveLabel={space ? 'Сохранить' : 'Создать пространство'} busy={saving} onSave={() => void save()} onClose={onClose}
     leadingAction={onDelete && <span className="workspace-space-dialog__lifecycle-actions">
       <button className="workspace-space-dialog__lifecycle workspace-space-dialog__lifecycle--delete" type="button"
-        title="Удалить пространство" aria-label="Удалить пространство" disabled={saving || !canDelete} onClick={onDelete}><SidebarIcon name="trash" /></button>
+        aria-label="Удалить пространство" disabled={saving || !canDelete} onClick={onDelete}><SidebarIcon name="trash" /></button>
       <button className="workspace-space-dialog__lifecycle workspace-space-dialog__lifecycle--archive" type="button"
-        title="Архивировать пространство" aria-label="Архивировать пространство" disabled={saving || !canDelete || !onArchive} onClick={onArchive}><SidebarIcon name="archive" /></button>
+        aria-label="Архивировать пространство" disabled={saving || !canDelete || !onArchive} onClick={onArchive}><SidebarIcon name="archive" /></button>
     </span>}>
     <label className="board-form-dialog__field">
       <span>Название <b aria-hidden="true">*</b></span>

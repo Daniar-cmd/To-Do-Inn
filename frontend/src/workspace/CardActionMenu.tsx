@@ -47,15 +47,26 @@ export function CardActionMenu({ kind, pinned, boards, boardId, articleRef, lock
 
   useEffect(() => {
     if (!open) return;
-    function close(event: PointerEvent) { if (!rootRef.current?.contains(event.target as Node)) setOpen(false); }
+    function close(event: PointerEvent) {
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !articleRef.current?.contains(target)) setOpen(false);
+    }
+    function dismissCardClick(event: MouseEvent) {
+      const target = event.target as Node;
+      if (!articleRef.current?.contains(target) || rootRef.current?.contains(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    }
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       if (moveOpen) setMoveOpen(false);
       else setOpen(false);
     }
+    document.addEventListener('click', dismissCardClick, true);
     document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
+    return () => { document.removeEventListener('click', dismissCardClick, true); document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
   }, [open, moveOpen]);
 
   async function togglePin() {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { scheduleChange } from './weekSchedule.ts';
 import { getWorkspace, getWorkspaceHome, updateWorkspace } from '../api.ts';
 import { AnnotationIcon, PlusIcon } from '../ui/index.ts';
+import { DeadlineFlameIcon } from './DeadlineFlameIcon.tsx';
 import { federalHoliday, weekStart, weekdays } from './calendarDates.ts';
 import { calendarDays, dateKey } from './listDate.ts';
 import { SidebarIcon } from './navigation/icons.tsx';
@@ -23,9 +24,16 @@ const fullDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', 
 const views = ['День', 'Неделя', 'Месяц', 'Год'] as const;
 const previewLimit = 3;
 
-function timeLabel(event: HomeCalendarEvent) {
+const repeatLabels: Record<string, string> = {
+  daily: 'каждый день', weekly: 'каждую неделю', monthly: 'каждый месяц', yearly: 'каждый год',
+};
+
+function timeLabel(event: HomeCalendarEvent, showRepeat = false) {
   const timing = event.time ? formatTaskTime(event.time, event.duration_minutes) : 'Весь день';
-  return event.is_deadline ? 'Дедлайн · ' + timing : timing;
+  const repeat = event.repeat_interval && repeatLabels[event.repeat_interval];
+  const label = event.is_deadline ? 'Дедлайн · ' + timing : timing;
+  if (showRepeat && event.parent_task_id) return label + ' · Подзадача';
+  return showRepeat && repeat ? label + ' · Повторяется ' + repeat : label;
 }
 
 export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToken, onOpenTask, onTaskCreated, onFlagCreated }: {
@@ -227,7 +235,30 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
     if (events) events.push(event);
     else eventsByDay.set(event.date, [event]);
   }
-  const agendaEvents = selectedDay ? eventsByDay.get(selectedDay) : undefined;
+  const [pendingTask, setPendingTask] = useState<number | null>(null);
+  const agendaEvents = selectedDay ? eventsByDay.get(selectedDay)?.slice().sort(
+    (a, b) => Number(Boolean(a.is_completed)) - Number(Boolean(b.is_completed))
+  ) : undefined;
+
+  async function completeTask(event: HomeCalendarEvent) {
+    if (pendingTask !== null || event.is_projected || event.is_completed) return;
+    setPendingTask(event.id);
+    setEditError('');
+    try {
+      await updateWorkspace({ action: 'toggle_task', task_id: event.id, is_completed: true }, csrfToken);
+      setResult(current => current?.events ? {
+        ...current,
+        events: current.events.filter(item => item.id !== event.id || !item.is_projected)
+          .map(item => item.id === event.id ? { ...item, is_completed: true } : item),
+      } : current);
+      onTaskCreated(event.board_id);
+      setRevision(value => value + 1);
+    } catch (error) {
+      setEditError((error as Error).message);
+    } finally {
+      setPendingTask(null);
+    }
+  }
   const agendaHoliday = selectedDay ? federalHoliday(selectedDay) : undefined;
   const displayedMonth = monthName.format(start).replace(/ г\.$/, '');
   const isCurrentMonth = month === dateKey(currentMonth);
@@ -292,20 +323,28 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
           aria-label={fullDate.format(new Date(selectedDay + 'T12:00:00'))}>{shortDate.format(new Date(selectedDay + 'T12:00:00'))}</time></h2>
       </header>
       {(agendaHoliday || agendaEvents?.length) ? <ul className="workspace-home__rows">
-        {agendaHoliday && <li><div className="workspace-home__agenda-event workspace-calendar__agenda-entry is-holiday">
+        {agendaHoliday && <li className="workspace-calendar__agenda-row"><div className="workspace-home__agenda-event workspace-calendar__agenda-entry is-holiday">
           <span className="workspace-home__agenda-title"><span>{agendaHoliday}</span><small className="workspace-home__agenda-board">Федеральный праздник</small></span>
           <small>Весь день</small>
         </div></li>}
-        {agendaEvents?.map(event => <li key={event.id + ':' + event.is_deadline}>
+        {agendaEvents?.map(event => <li className="workspace-calendar__agenda-row" key={event.id + ':' + event.is_deadline}>
+          {!event.is_projected && <span className="task-list-card__task-control">
+            <input type="checkbox" aria-label={'Выполнить: ' + event.title} checked={Boolean(event.is_completed)}
+              disabled={pendingTask !== null || event.is_completed} onChange={() => void completeTask(event)} />
+            <span className="task-list-card__task-mark" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path d="m5 10 3.2 3.2L15 6.5" /></svg>
+            </span>
+          </span>}
           <button className="workspace-home__agenda-event workspace-calendar__agenda-entry" type="button"
-            data-list-theme={event.list_theme} onContextMenu={click => openMenu(click, { entry: event })}
+            data-deadline={event.is_deadline || undefined} data-completed={event.is_completed || undefined} data-repeat={event.is_repeat || undefined} data-list-theme={event.list_theme} onContextMenu={click => openMenu(click, { entry: event })}
             onClick={() => onOpenTask(event.board_id, event.id)}>
             <span className="workspace-home__agenda-title">
-              <span title={event.title}>{event.title}</span><small className="workspace-home__agenda-board" title={event.board_name}>{event.board_name}</small>
+              {event.is_deadline && <DeadlineFlameIcon />}<span title={event.title}>{event.title}</span><small className="workspace-home__agenda-board" title={event.board_name}>{event.board_name}</small>
             </span>
             {event.time
-              ? <time dateTime={event.time}>{timeLabel(event)}</time>
-              : <small>{timeLabel(event)}</small>}
+              ? <time dateTime={event.time}>{timeLabel(event, true)}</time>
+              : <small>{timeLabel(event, true)}</small>}
+            {event.is_completed && <small>Выполнена</small>}
             {event.description.trim() && <small className="workspace-home__agenda-description">{event.description}</small>}
           </button>
         </li>)}
@@ -399,10 +438,10 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
           </span>
           {holiday && <span className="workspace-calendar__event is-holiday" title={holiday}><span>{holiday}</span></span>}
           {events.slice(0, holiday ? previewLimit - 1 : previewLimit).map(event =>
-            <button type="button" className="workspace-calendar__event" data-list-theme={event.list_theme} key={event.id + ':' + event.is_deadline}
+            <button type="button" className="workspace-calendar__event" data-deadline={event.is_deadline || undefined} data-completed={event.is_completed || undefined} data-repeat={event.is_repeat || undefined} data-list-theme={event.list_theme} key={event.id + ':' + event.is_deadline}
               title={timeLabel(event) + ' · ' + event.title}
               aria-haspopup="true" onContextMenu={click => openMenu(click, { entry: event })}>
-              <span>{(event.is_deadline ? 'Дедлайн · ' : '') + (event.time ? event.time.slice(0, 5) + ' · ' : '')}{event.title}</span>
+              {event.is_deadline && <DeadlineFlameIcon />}<span>{(event.time ? event.time.slice(0, 5) + ' · ' : '')}{event.title}</span>
             </button>)}
         </div>;
       })}
@@ -420,12 +459,12 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
         <button type="button" onClick={() => { setContext(null); onOpenTask(context.entry.board_id, context.entry.id); }}>
           <SidebarIcon name="boards" />Подробнее
         </button>
-        <button type="button" onClick={() => { setContext(null); void editEvent(context.entry); }}>
+        {!context.entry.is_projected && <><button type="button" onClick={() => { setContext(null); void editEvent(context.entry); }}>
           <AnnotationIcon />Редактировать
         </button>
         <button type="button" className="is-danger" onClick={() => { setContext(null); setEventDialog({ entry: context.entry, action: 'delete' }); }}>
           <SidebarIcon name="trash" />Удалить
-        </button>
+        </button></>}
       </> : <button type="button" onClick={() => { setContext(null); openTask(context.day); }}><PlusIcon />Новая задача</button>}
     </div>}
     {eventDialog && <CalendarEventDialog {...eventDialog} csrfToken={csrfToken}

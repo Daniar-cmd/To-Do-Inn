@@ -24,7 +24,11 @@ export function CardSettingsDialog({ title, busy, onClose, children }: {
   return <dialog ref={ref} className="board-form-dialog workspace-widget-dialog workspace-card-settings task-list-card" aria-labelledby={heading}
     onPointerDown={event => { pointerStartedOutside.current = isBackdrop(event); }}
     onClick={event => {
-      if (pointerStartedOutside.current && isBackdrop(event) && !busy) onClose();
+      event.stopPropagation();
+      if (event.target === event.currentTarget) {
+        event.preventDefault();
+        if (pointerStartedOutside.current && isBackdrop(event) && !busy) onClose();
+      }
       pointerStartedOutside.current = false;
     }}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>

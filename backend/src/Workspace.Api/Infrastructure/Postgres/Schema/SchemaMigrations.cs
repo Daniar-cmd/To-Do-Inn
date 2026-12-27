@@ -18,6 +18,7 @@ internal static class SchemaMigrations
         ("0008_space_archives", "public.personal_spaces"),
         ("0009_move_lists", "public.task_lists"),
         ("0010_task_duration", "public.tasks"),
+        ("0011_task_subtasks", "public.tasks"),
     ];
 
     internal static async Task<int> Run(string[] args)

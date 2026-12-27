@@ -112,6 +112,7 @@ internal static class WorkspacePreviewEndpoint
             {
                 "clear_trash" => await DeleteWorkspaceEndpoint.ClearTrash(context, configuration, loggerFactory, input),
                 "create_task" => await CreateTaskEndpoint.CreateFromInput(context, configuration, loggerFactory, input),
+                "duplicate_task" => await DuplicateTaskEndpoint.Duplicate(context, configuration, loggerFactory, input),
                 "update_task" or "toggle_task" => await TaskEndpoints.ChangeTask(context, configuration, loggerFactory, action, input),
                 "move_task" or "reorder_task" => await MoveReorderTaskEndpoint.ChangeOrder(context, configuration, loggerFactory, action, input),
                 "delete_task" or "stop_task_repeat" => await TaskLifecycleEndpoint.Change(context, configuration, loggerFactory, action, input),

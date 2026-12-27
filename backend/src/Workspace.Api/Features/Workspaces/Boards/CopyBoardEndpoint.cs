@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Npgsql;
+using Workspace.Api.Features.Workspaces.Tasks;
 using NpgsqlTypes;
 
 namespace Workspace.Api.Features.Workspaces.Boards;
@@ -113,6 +114,8 @@ internal static partial class CopyBoardEndpoint
                     insertTasks.Parameters.AddWithValue("new_series", newSeriesIds);
                     await insertTasks.ExecuteNonQueryAsync(cancellation);
                 }
+                for (var index = 0; index < oldListIds.Count; index++)
+                    await TaskHierarchyCopy.RemapParents(connection, transaction, oldListIds[index], newListIds[index], cancellation);
                 await using (var insertNotes = new NpgsqlCommand(NotesSql, connection, transaction))
                 {
                     insertNotes.Parameters.AddWithValue("source", boardId.Value);
@@ -188,7 +191,7 @@ internal static partial class CopyBoardEndpoint
             t.deadline, t.urgency, t.repeat_interval, series.new_id, t.repeat_anchor_date, t.repeat_sequence
         FROM tasks t JOIN list_map lists ON lists.old_id = t.list_id
         LEFT JOIN series_map series ON series.old_id = t.repeat_series_id
-        WHERE t.board_id = @source
+        WHERE t.board_id = @source ORDER BY t.list_id, t.sort_order, t.id
         """;
 
     private const string NotesSql = """

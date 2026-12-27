@@ -1,6 +1,7 @@
-using System.Net;
+using System.Net.Mail;
+using System.Text.Json;
 using System.Reflection;
-using Microsoft.Extensions.Http;
+using Workspace.Api.Infrastructure.Mail;
 
 [assembly: HostingStartup(typeof(LocalMailStartup))]
 
@@ -20,24 +21,34 @@ public sealed class LocalMailStartup : IHostingStartup
 {
     public void Configure(IWebHostBuilder builder)
     {
-        builder.ConfigureServices(services => services.PostConfigure<HttpClientFactoryOptions>("Resend", options =>
-        {
-            options.HttpMessageHandlerBuilderActions.Add(handler => handler.PrimaryHandler = new LocalMailHandler());
-        }));
+        builder.ConfigureServices(services => services.AddSingleton<ISmtpTransport, LocalMailHandler>());
     }
 }
 
-internal sealed class LocalMailHandler : HttpMessageHandler
+internal sealed class LocalMailHandler : ISmtpTransport
 {
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    public async Task SendAsync(SmtpClient client, MailMessage message, CancellationToken cancellation)
     {
-        if (request.RequestUri?.AbsoluteUri != "https://api.resend.com/emails" || request.Method != HttpMethod.Post
-            || request.Content is null)
-            throw new InvalidOperationException("Unexpected mail request.");
+        if (client.Host != "127.0.0.1" || !client.EnableSsl)
+            throw new InvalidOperationException("Unexpected SMTP configuration.");
         var capture = Environment.GetEnvironmentVariable("TODO_INN_SMOKE_MAIL")
             ?? throw new InvalidOperationException("Set TODO_INN_SMOKE_MAIL.");
-        var payload = await request.Content.ReadAsStringAsync(cancellationToken);
-        await File.AppendAllTextAsync(capture, payload + "\n", cancellationToken);
-        return new HttpResponseMessage(File.Exists(capture + ".fail") ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK);
+        async Task<string> ReadView(string type)
+        {
+            var view = message.AlternateViews.Single(item => item.ContentType.MediaType == type);
+            using var reader = new StreamReader(view.ContentStream, leaveOpen: true);
+            return await reader.ReadToEndAsync(cancellation);
+        }
+        var payload = JsonSerializer.Serialize(new
+        {
+            to = message.To.Select(address => address.Address),
+            subject = message.Subject,
+            from = message.From?.Address,
+            text = await ReadView("text/plain"),
+            html = await ReadView("text/html"),
+        });
+        await File.AppendAllTextAsync(capture, payload + "\n", cancellation);
+        if (File.Exists(capture + ".fail"))
+            throw new SmtpException("Simulated delivery failure.");
     }
 }

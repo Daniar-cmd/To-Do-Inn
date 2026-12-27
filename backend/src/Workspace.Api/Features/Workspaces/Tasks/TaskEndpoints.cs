@@ -216,6 +216,23 @@ public static class TaskEndpoints
                     return Error(404, "Задача не найдена.");
                 boardId = id;
             }
+            if (completed || properties is not null || !string.IsNullOrEmpty(description))
+            {
+                const string hierarchySql = """
+                    SELECT parent_task_id IS NOT NULL,
+                        EXISTS (SELECT 1 FROM tasks child WHERE child.parent_task_id = task.id AND NOT child.is_completed)
+                    FROM tasks task WHERE task.id = @task_id
+                    """;
+                await using var hierarchy = new NpgsqlCommand(hierarchySql, connection, transaction);
+                hierarchy.Parameters.AddWithValue("task_id", taskId);
+                await using var row = await hierarchy.ExecuteReaderAsync(context.RequestAborted);
+                await row.ReadAsync(context.RequestAborted);
+                if (completed && row.GetBoolean(1))
+                    return Error(409, "Сначала выполните все подзадачи.");
+                if (row.GetBoolean(0) && (!string.IsNullOrEmpty(description)
+                    || properties is { Urgency: > 0 } or { Location: not null } or { Repeat: not null }))
+                    return Error(422, "Для подзадачи недоступны аннотация, локация, срочность и повторение.");
+            }
             if (properties is not null)
                 return await properties.Save(transaction, boardId, taskId, title!, description, scheduledTime, duration, context.RequestAborted);
 

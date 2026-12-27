@@ -28,8 +28,10 @@ export function useTaskComposer({
   archived?: boolean;
 }) {
   const composerId = list?.id ?? 'calendar';
+  const [parentId, setParentId] = useState<number>();
   const [editing, setEditing] = useState<{ task: Task; boardId: number }>();
   const [taskName, setTaskName] = useState('');
+  const isSubtask = parentId !== undefined || Boolean(editing?.task.parent_task_id);
   const [calendarDay, setCalendarDay] = useState<string | null>(null);
   const [taskDescription, setTaskDescription] = useState('');
   const [taskImportant, setTaskImportant] = useState(false);
@@ -73,6 +75,7 @@ export function useTaskComposer({
   function resetTaskDraft() {
     clearTime();
     setEditing(undefined);
+    setParentId(undefined);
     setTaskName('');
     setTaskDescription('');
     setTaskImportant(false);
@@ -174,7 +177,7 @@ export function useTaskComposer({
     try {
       const result = await updateWorkspace({
         ...(editing ? { action: 'update_task', task_id: editing.task.id, edit_properties: true }
-          : { action: 'create_task', ...(list ? { list_id: list.id } : { inbox_board_id: inboxBoardId, inbox_calendar_day: calendarDay }) }),
+          : { action: 'create_task', ...(list ? { list_id: list.id, parent_task_id: parentId } : { inbox_board_id: inboxBoardId, inbox_calendar_day: calendarDay }) }),
         title: taskName.trim(),
         description: taskDescription.trim(), is_important: taskImportant, urgency: taskUrgency,
         flag_id: taskFlagId || null, new_flag_name: taskNewFlagName.trim(), due_date: taskDueDate,
@@ -203,6 +206,13 @@ export function useTaskComposer({
     setTaskEntryOpen(true);
   }
 
+  function openForSubtask(parent: Task) {
+    setError('');
+    resetTaskDraft();
+    setParentId(parent.id);
+    setTaskEntryOpen(true);
+  }
+
   function openForEdit(task: Task, boardId: number) {
     setError('');
     resetTaskDraft();
@@ -218,7 +228,7 @@ export function useTaskComposer({
     setTaskRepeat(task.repeat_interval ?? null);
     setTaskTime(task.scheduled_time?.slice(0, 5) ?? '');
     setTaskDuration(task.duration_minutes?.toString() ?? '');
-    setTaskDescriptionOpen(!!task.description);
+    setTaskDescriptionOpen(!!task.description && !task.parent_task_id);
     setTaskEntryOpen(true);
   }
 
@@ -229,7 +239,7 @@ export function useTaskComposer({
   const taskComposer = !archived && taskEntryOpen && createPortal(<div className={isFullscreen ? 'task-create-overlay is-inline' : 'workspace-shell task-create-overlay'} data-theme={anchorRef.current?.closest<HTMLElement>('.workspace-shell')?.dataset.theme || 'light'} onMouseDown={(event) => {
     if (event.target === event.currentTarget) closeTaskComposer();
   }}>
-    <form className={`task-create-dialog${isFullscreen ? ' task-create-dialog--inline' : ''}`} role="dialog" aria-modal={isFullscreen ? undefined : true} aria-label={editing ? "Редактировать задачу" : "Добавить новую задачу"} onSubmit={addTask} onKeyDown={(event) => {
+    <form className={`task-create-dialog${isFullscreen ? ' task-create-dialog--inline' : ''}`} role="dialog" aria-modal={isFullscreen ? undefined : true} aria-label={editing ? "Редактировать задачу" : isSubtask ? "Добавить подзадачу" : "Добавить новую задачу"} onSubmit={addTask} onKeyDown={(event) => {
       if (event.key === 'Tab') {
         if (isFullscreen) return;
         const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
@@ -240,7 +250,7 @@ export function useTaskComposer({
         else if (!event.shiftKey && index === controls.length - 1) { event.preventDefault(); controls[0]?.focus(); }
       }
     }}>
-      {!isFullscreen && <h2 className="task-create-dialog__mobile-title">{editing ? "Редактировать задачу" : "Новая задача"}</h2>}
+      {!isFullscreen && <h2 className="task-create-dialog__mobile-title">{editing ? "Редактировать задачу" : isSubtask ? "Новая подзадача" : "Новая задача"}</h2>}
       <div className="task-create-dialog__name-row">
         <button className="task-create-close" type="button" aria-label="Закрыть создание задачи" title="Закрыть" disabled={addingTask} onClick={closeTaskComposer}><PlusIcon /></button>
          <div className="task-create-dialog__inline-field">
@@ -255,6 +265,7 @@ export function useTaskComposer({
           <button className={`list-option-button task-create-important-button${taskImportant ? ' is-selected' : ''}`} type="button" aria-label={taskImportant ? uiText.task.removeImportant : uiText.task.markImportant} title="Важная задача" aria-pressed={taskImportant} onClick={() => setTaskImportant((value) => !value)}>
             <StarIcon />
           </button>
+          {!isSubtask && <>
           <button className="list-option-button list-creator__more task-create-more-button" type="button" aria-label={taskMoreOptionsOpen ? uiText.task.hideOptions : uiText.task.showOptions} aria-expanded={taskMoreOptionsOpen} aria-controls={`task-options-${composerId}`} onPointerDown={(event) => {
             if (event.button === 0) toggleTaskOptions();
           }} onClick={(event) => {
@@ -276,7 +287,7 @@ export function useTaskComposer({
               taskOptionsRef.current?.querySelector<HTMLElement>('.task-create-more-button')?.focus();
             }
           }}>
-            <div className="task-create-menu__main">
+            {!isSubtask && <div className="task-create-menu__main">
               <div className="task-create-property">
                <button className={`list-option-button task-create-property-button task-urgency-picker${taskUrgency ? ` is-selected is-level-${taskUrgency}` : ''}`} type="button" aria-label={uiText.task.chooseUrgency} title={uiText.task.urgency} aria-pressed={taskUrgency > 0} aria-expanded={taskUrgencyOpen} aria-controls={`task-urgency-${composerId}`} onClick={() => {
                 const open = !taskUrgencyOpen;
@@ -300,8 +311,9 @@ export function useTaskComposer({
               }}><span className="task-create-menu__icon"><LocationIcon /></span><span className="task-create-menu__label">Локация</span><svg className="task-create-menu__chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6" /></svg></button>
               {taskLocationOpen && <div id={`task-location-${composerId}`} className="task-create-menu__field"><input aria-label="Указать локацию" maxLength={160} placeholder="Введите локацию" value={taskLocation} onChange={(event) => setTaskLocation(event.target.value)} /></div>}
               </div>
-            </div>
+            </div>}
           </div>
+          </>}
            <div className={`flag-picker${taskFlagOpen ? ' is-open' : ''}`} onKeyDown={(event) => {
              if (event.key !== 'Escape' || !taskFlagOpen) return;
              event.preventDefault();
@@ -333,7 +345,7 @@ export function useTaskComposer({
              setTaskDeadline(date);
              if (date) setTaskDueDate(null);
              else if (!taskDueDate) clearTime();
-           }} repeat={taskRepeat} onRepeatChange={setTaskRepeat} label="Дата" /></div>
+           }} repeat={taskRepeat} onRepeatChange={isSubtask ? undefined : setTaskRepeat} label="Дата" /></div>
           {hasTaskDate && <TaskTimePicker time={taskTime} duration={taskDuration} disabled={addingTask}
             open={taskTimeOpen} onOpen={open => {
               if (open) closeTaskPropertyPopovers('time');
@@ -347,5 +359,5 @@ export function useTaskComposer({
   </div>, isFullscreen ? taskInlineComposerRef.current || document.body : anchorRef.current?.closest('.workspace-shell') ?? document.body);
 
   return { taskName, setTaskName, addingTask, taskEntryOpen, setTaskEntryOpen,
-    taskTriggerRef, taskInlineComposerRef, addTask, taskComposer, openForDate, openForEdit };
+    taskTriggerRef, taskInlineComposerRef, addTask, taskComposer, openForDate, openForEdit, openForSubtask };
 }

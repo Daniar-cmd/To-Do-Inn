@@ -158,6 +158,11 @@
     cursor: pointer;
     transition: background-color v.$motion-menu ease, border-color v.$motion-menu ease;
 
+    &:first-child { border-top-left-radius: 9px; }
+    &:nth-child(7) { border-top-right-radius: 9px; }
+    &:nth-last-child(7) { border-bottom-left-radius: 9px; }
+    &:last-child { border-bottom-right-radius: 9px; }
+
     &:nth-child(7n) { border-inline-end: 0; }
     &:nth-last-child(-n+7) { border-block-end: 0; }
     &:hover { background: var(--workspace-hover); }
@@ -187,6 +192,7 @@
   }
 
   &__day-trigger {
+    border-radius: inherit;
     position: absolute;
     inset: 0;
     width: 100%;
@@ -324,6 +330,30 @@
   &__more { color: var(--workspace-muted); font-size: .67rem; line-height: 1.1; }
 
   &__agenda {
+    --agenda-control-width: 32px;
+    --agenda-text-inset: 13px;
+
+    .workspace-calendar__agenda-heading,
+    .workspace-home__rows,
+    .workspace-calendar__agenda-create,
+    > p {
+      margin-inline-start: 0;
+      padding-inline-start: 0;
+    }
+
+    --agenda-line-start: calc(var(--agenda-control-width) + 3px);
+
+    &:not(.is-mobile-day) .workspace-calendar__agenda-heading,
+    > p {
+      padding-inline-start: var(--agenda-line-start);
+    }
+
+    .workspace-calendar__agenda-create {
+      margin-inline-start: calc(var(--agenda-line-start) - 2px);
+      gap: 7px;
+      padding-inline-end: 8px;
+    }
+
     margin-top: 6px;
     padding-top: 14px;
     border-top: 1px solid var(--workspace-border);
@@ -336,7 +366,12 @@
       position: relative;
       grid-template-columns: minmax(0, 1fr);
       gap: 3px;
-      padding-inline-start: 13px;
+      padding-inline-start: var(--agenda-text-inset);
+
+      .workspace-home__agenda-title > svg {
+        align-self: center;
+        margin: 0;
+      }
 
       &::before {
         position: absolute;
@@ -352,10 +387,10 @@
   &__agenda-create {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 0;
     min-height: 34px;
     margin-top: 6px;
-    padding: 0 8px;
+    padding: 0;
     border: 0;
     border-radius: v.$task-control-radius;
     background: transparent;
@@ -424,6 +459,8 @@
     inset: calc(100% + 6px) auto auto 0;
     width: min(250px, calc(100vw - 48px));
     max-height: 230px;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -914,4 +951,69 @@
     .calendar-week__all, .calendar-week__body { min-width: 0; }
   }
 
+}
+
+.workspace-calendar, .workspace-calendar__agenda.is-mobile-day {
+  :is(.workspace-calendar__event, .workspace-calendar__agenda-entry, .workspace-calendar-mobile__dot, .calendar-week__event)[data-deadline] {
+    --entry-accent: var(--calendar-holiday, #ad354b);
+    color: var(--entry-accent);
+
+    svg {
+      width: .85em;
+      height: .85em;
+      flex: none;
+      margin-inline-end: .25em;
+      vertical-align: -.08em;
+    }
+  }
+
+  .workspace-calendar__event[data-deadline]::before { display: none; }
+
+  .workspace-calendar-mobile__dot[data-deadline] {
+    display: inline-grid;
+    place-items: center;
+    width: 10px;
+    height: 10px;
+    background: transparent;
+
+    svg { width: 10px; height: 10px; margin: 0; }
+  }
+
+  :is(.workspace-calendar__event, .workspace-calendar-mobile__dot, .calendar-week__event)[data-repeat] {
+    opacity: .58;
+  }
+
+  :is(.workspace-calendar__event, .workspace-calendar__agenda-entry, .workspace-calendar-mobile__dot, .calendar-week__event)[data-completed] {
+    --entry-accent: var(--workspace-muted);
+    color: var(--workspace-muted);
+    filter: grayscale(1);
+  }
+}
+
+.workspace-calendar__agenda .workspace-calendar__agenda-row {
+  display: grid;
+  grid-template-columns: var(--agenda-control-width) minmax(0, 1fr);
+  align-items: center;
+
+  .workspace-calendar__agenda-entry { grid-column: 2; }
+
+  .task-list-card__task-control { grid-column: 1; }
+
+  .task-list-card__task-control {
+    justify-self: start;
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+
+  &:hover, &:focus-within {
+    .task-list-card__task-control { opacity: 1; }
+  }
+
+  @media (hover: none) {
+    .task-list-card__task-control { opacity: 1; }
+  }
+}
+
+.workspace-calendar :is(.workspace-calendar__event, .workspace-calendar-mobile__dot, .calendar-week__event)[data-completed] {
+  opacity: .58;
 }

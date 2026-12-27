@@ -18,6 +18,7 @@ public static class TaskLifecycleEndpoint
         var userId = WorkspaceActor.From(context).Id;
         long taskId;
         bool calendarDelete = false;
+        bool menuDelete = false;
         try
         {
             using var document = supplied is null
@@ -28,6 +29,12 @@ public static class TaskLifecycleEndpoint
                 || actualAction.GetString() != action
                 || !input.TryGetProperty("task_id", out var task) || !TaskEndpoints.TryId(task, out taskId))
                 return Error(422, "Некорректная задача.");
+            if (action == "delete_task" && input.TryGetProperty("menu_delete", out var fromMenu))
+            {
+                if (fromMenu.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Error(422, "Некорректная задача.");
+                menuDelete = fromMenu.GetBoolean();
+            }
             if (action == "delete_task" && input.TryGetProperty("calendar_delete", out var fromCalendar))
             {
                 if (fromCalendar.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -67,11 +74,11 @@ public static class TaskLifecycleEndpoint
                 ) FOR UPDATE OF tasks
                 """;
             long ownerId;
-            bool completed;
             string? repeat;
             Guid? seriesId;
             int sequence;
             bool scheduled;
+            bool completed;
             await using (var findTask = new NpgsqlCommand(findTaskSql, connection, transaction))
             {
                 findTask.Parameters.Add("task_id", NpgsqlDbType.Bigint).Value = taskId;
@@ -99,7 +106,7 @@ public static class TaskLifecycleEndpoint
             }
 
             if (calendarDelete && !scheduled) return Error(409, "У этой задачи больше нет даты или дедлайна.");
-            if (!calendarDelete && !completed) return Error(409, "Можно удалить только выполненную задачу.");
+            if (!calendarDelete && !menuDelete && !completed) return Error(409, "Можно удалить только выполненную задачу.");
             if (repeat is not null)
             {
                 await using var findNext = new NpgsqlCommand(
@@ -110,6 +117,17 @@ public static class TaskLifecycleEndpoint
                 findNext.Parameters.Add("sequence", NpgsqlDbType.Integer).Value = sequence;
                 if (await findNext.ExecuteScalarAsync(context.RequestAborted) is null)
                     return Error(409, "Сначала остановите повторение этой задачи.");
+            }
+            await using (var childRepeat = new NpgsqlCommand("""
+                SELECT 1 FROM tasks child WHERE child.parent_task_id = @task AND child.repeat_interval IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM tasks next WHERE next.user_id = child.user_id
+                        AND next.repeat_series_id = child.repeat_series_id AND next.repeat_sequence > child.repeat_sequence)
+                LIMIT 1
+                """, connection, transaction))
+            {
+                childRepeat.Parameters.Add("task", NpgsqlDbType.Bigint).Value = taskId;
+                if (await childRepeat.ExecuteScalarAsync(context.RequestAborted) is not null)
+                    return Error(409, "Сначала остановите повторение подзадачи.");
             }
 
             await using (var delete = new NpgsqlCommand("DELETE FROM tasks WHERE id = @task_id AND user_id = @owner", connection, transaction))

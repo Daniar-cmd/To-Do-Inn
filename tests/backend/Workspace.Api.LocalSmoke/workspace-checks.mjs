@@ -126,7 +126,8 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     sql(`UPDATE tasks SET created_at = '${week}T00:00:00Z'::timestamptz - interval '14 days' WHERE id = ${recurring.id}`);
     const calendar = await query(200, homeQuery(board.id));
     assert.deepEqual(calendar.events.find(item => item.id === recurring.id), {
-        id: recurring.id, title: recurring.title, date: dueDate, time: '10:05:00', duration_minutes: null, is_deadline: false,
+        id: recurring.id, title: recurring.title, date: dueDate,
+        parent_task_id: null, is_completed: false, is_repeat: false, is_projected: false, repeat_interval: 'weekly', time: '10:05:00', duration_minutes: null, is_deadline: false,
         board_id: board.id, board_name: 'Updated workspace', description: 'Calendar annotation', list_theme: 'violet',
     });
     assert.ok(calendar.event_count > 0);
@@ -138,7 +139,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     const daysBeforeNextMonth = (nextMonthDate.getUTCDay() + 6) % 7;
     const nextGridStart = new Date(nextMonthDate);
     nextGridStart.setUTCDate(1 - daysBeforeNextMonth);
-    assert.equal(nextCalendar.events.some(item => item.id === recurring.id), dueDate >= nextGridStart.toISOString().slice(0, 10));
+    assert.equal(nextCalendar.events.some(item => item.id === recurring.id && !item.is_projected), dueDate >= nextGridStart.toISOString().slice(0, 10));
     const nextMonthTitle = 'Calendar next month';
     const { task: futureTask } = await post(201, 'create_task', { list_id: target.id, title: nextMonthTitle, deadline: nextMonth, scheduled_time: '13:00', duration_minutes: 45 });
     assert.equal(futureTask.duration_minutes, 45);
@@ -188,7 +189,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     const completedCalendar = await query(200, homeQuery(board.id));
     assert.equal(completedCalendar.week_completed_count, calendar.week_completed_count + 1);
     assert.ok(!completedCalendar.recent_tasks.some(task => task.id === recurring.id));
-    assert.ok(!completedCalendar.events.some(event => event.id === recurring.id));
+    assert.ok(completedCalendar.events.some(event => event.id === recurring.id && event.is_completed));
     assert.equal(completedCalendar.event_count, calendar.event_count - 1);
     assert.equal(completedCalendar.week_planned_count, calendar.week_planned_count);
     assert.equal(completedCalendar.task_count, calendar.task_count - 1);
@@ -233,6 +234,30 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.ok(search.results.some(result => result.tasks.some(task => task.id === second.id)));
     assert.ok(!search.results.some(result => result.tasks.some(task => task.id === destination.id)));
     await post(200, 'delete_task', { task_id: first.id });
+
+    await post(422, 'duplicate_task', {});
+    await call(endpoint, 404, { action: 'duplicate_task', task_id: destination.id }, foreignCsrf, foreign);
+    const { task: parentTask } = await post(201, 'create_task', { list_id: source.id, title: 'Parent task' });
+    const { task: childTask } = await post(201, 'create_task', { list_id: source.id, parent_task_id: parentTask.id, title: 'Child task' });
+    await post(404, 'create_task', { list_id: target.id, parent_task_id: parentTask.id, title: 'Wrong board parent' });
+    await post(404, 'create_task', { list_id: source.id, parent_task_id: childTask.id, title: 'Nested too deeply' });
+    assert.equal((await query(200, '?board_id=' + board.id)).tasks.find(task => task.id === childTask.id).parent_task_id, parentTask.id);
+    const duplicatedParent = await post(201, 'duplicate_task', { task_id: parentTask.id });
+    assert.equal(duplicatedParent.title, 'Parent task (1)');
+    assert.equal((await post(201, 'duplicate_task', { task_id: parentTask.id })).title, 'Parent task (2)');
+    const duplicatedChildren = (await query(200, '?board_id=' + board.id)).tasks.filter(task => task.parent_task_id === duplicatedParent.task_id);
+    assert.equal(duplicatedChildren.length, 1);
+    assert.equal(duplicatedChildren[0].title, childTask.title);
+    assert.notEqual(duplicatedChildren[0].id, childTask.id);
+    await post(200, 'move_task', { task_id: parentTask.id, target_list_id: target.id });
+    const movedChild = (await query(200, '?board_id=' + board.id)).tasks.find(task => task.id === childTask.id);
+    assert.equal(movedChild.list_id, target.id);
+    assert.equal(movedChild.parent_task_id, parentTask.id);
+    await post(200, 'delete_task', { task_id: parentTask.id, menu_delete: true });
+    assert.ok(!(await query(200, '?board_id=' + board.id)).tasks.some(task => task.id === childTask.id));
+    expireLimits();
+    await post(422, 'create_task', { list_id: source.id, parent_task_id: duplicatedParent.task_id,
+        title: 'Repeating child', due_date: nextMonth, repeat_interval: 'weekly' });
 
     const { note } = await post(201, 'create_note', { board_id: board.id, title: 'Smoke note', body: 'a📝' });
     const reorder = { item_type: 'note', item_id: note.id, target_item_type: 'list', target_item_id: target.id, insert_before: true };
@@ -314,6 +339,8 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.equal(copiedRecurring.list_id, copiedSource.id);
     assert.equal(copiedRecurring.repeat_interval, 'weekly');
     assert.equal(sql(`SELECT repeat_series_id IS DISTINCT FROM (SELECT repeat_series_id FROM tasks WHERE id = ${copyRecurring.id}) FROM tasks WHERE id = ${copiedRecurring.id}`), 't');
+    const copiedParent = copied.tasks.find(item => item.title === 'Parent task (1)');
+    assert.ok(copied.tasks.some(item => item.parent_task_id === copiedParent.id && item.title === childTask.title));
     const copiedNote = copied.notes.find(item => item.title === note.title);
     assert.notEqual(copiedNote.id, note.id);
     assert.equal(copiedNote.is_pinned, true);
@@ -349,6 +376,8 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     const duplicatedRecurring = listCopyBoard.tasks.find(item => item.list_id === sourceListCopy.item_id && item.title === copyRecurring.title);
     assert.equal(duplicatedRecurring.repeat_interval, copyRecurring.repeat_interval);
     assert.equal(sql(`SELECT repeat_series_id IS DISTINCT FROM (SELECT repeat_series_id FROM tasks WHERE id = ${copyRecurring.id}) FROM tasks WHERE id = ${duplicatedRecurring.id}`), 't');
+    const copiedListParent = listCopyBoard.tasks.find(item => item.list_id === sourceListCopy.item_id && item.title === 'Parent task (1)');
+    assert.ok(listCopyBoard.tasks.some(item => item.parent_task_id === copiedListParent.id && item.title === childTask.title));
     const firstNoteCopy = await post(201, 'duplicate_note', { note_id: note.id });
     assert.equal(firstNoteCopy.name, 'Smoke note (1)');
     assert.equal((await post(201, 'duplicate_note', { note_id: note.id })).name, 'Smoke note (2)');

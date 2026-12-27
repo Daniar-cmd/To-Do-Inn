@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { DeadlineFlameIcon } from './DeadlineFlameIcon.tsx';
 import { federalHoliday, weekdays } from './calendarDates.ts';
 import { dateKey } from './listDate.ts';
 import { maxTaskDuration } from './taskTime.ts';
@@ -114,8 +115,8 @@ export function CalendarWeek({ monday, day, now, events, onOpenTask, onCreate, o
     const selected = detail?.entry === event;
     const moving = preview?.next === event;
     return <button type="button" className="calendar-week__event" aria-expanded={selected}
-      data-moving={moving || undefined} data-drop-target={moving && !!preview?.ghost || undefined} onMouseDown={click => drag.begin(click, event, () => setDetail(undefined))} key={event.id + ':' + event.is_deadline + ':' + event.date}
-      aria-label={label} aria-haspopup="dialog" data-list-theme={event.list_theme}
+      data-moving={moving || undefined} data-drop-target={moving && !!preview?.ghost || undefined} onMouseDown={click => !event.is_projected && drag.begin(click, event, () => setDetail(undefined))} key={event.id + ':' + event.is_deadline + ':' + event.date}
+      aria-label={label} aria-haspopup="dialog" data-deadline={event.is_deadline || undefined} data-completed={event.is_completed || undefined} data-repeat={event.is_repeat || undefined} data-list-theme={event.list_theme}
       onClick={click => {
         if (click.detail && drag.suppressClick.current) return;
         setDetail({ entry: event, anchor: click.currentTarget });
@@ -126,11 +127,11 @@ export function CalendarWeek({ monday, day, now, events, onOpenTask, onCreate, o
         left: 'calc(' + segment.lane * 100 / segment.count + '% + 2px)',
         width: 'calc(' + 100 / segment.count + '% - 4px)',
       }}>
-      {segment && (selected || moving) && <>
+      {segment && !event.is_projected && (selected || moving) && <>
         {segment.hasStart && <i data-edge="start" aria-hidden="true" />}
         {segment.hasEnd && <i data-edge="end" aria-hidden="true" />}
       </>}
-      <span>{moving && segment ? interval(event) : title}</span>
+      <span>{event.is_deadline && <DeadlineFlameIcon />}{moving && segment ? interval(event) : event.title}</span>
       {!moving && segment && segment.bottom - segment.top >= 40 && <small>{interval(event)}</small>}
     </button>;
   }

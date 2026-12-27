@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { DeadlineFlameIcon } from './DeadlineFlameIcon.tsx';
 import { federalHoliday, weekdays } from './calendarDates.ts';
 import { calendarDays, dateKey } from './listDate.ts';
 import type { HomeCalendarEvent } from './types.ts';
@@ -92,7 +93,7 @@ export function MobileCalendarMonths({ month, today, events, onMonth, onDay }: {
                 <span className="workspace-calendar-mobile__markers" aria-hidden="true">
                   {holiday && <i className="workspace-calendar-mobile__dot is-holiday" />}
                   {dayEvents.slice(0, holiday ? 2 : 3).map(event =>
-                    <i className="workspace-calendar-mobile__dot" data-list-theme={event.list_theme} key={event.id + ':' + event.is_deadline} />)}
+                    <i className="workspace-calendar-mobile__dot" data-deadline={event.is_deadline || undefined} data-completed={event.is_completed || undefined} data-repeat={event.is_repeat || undefined} data-list-theme={event.list_theme} key={event.id + ':' + event.is_deadline}>{event.is_deadline && <DeadlineFlameIcon />}</i>)}
                 </span>
                 {count > 3 && <small aria-hidden="true">+{count - 3}</small>}
               </button>;

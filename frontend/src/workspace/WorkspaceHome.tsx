@@ -192,6 +192,7 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
   const events = snapshot?.month === month ? snapshot.data.events : undefined;
   const eventsByDay = new Map<string, WorkspaceHomeData['events']>();
   for (const event of events ?? []) {
+    if (event.is_projected || event.is_completed) continue;
     if (event.id === pendingTask) continue;
     const day = eventsByDay.get(event.date);
     if (day) day.push(event);

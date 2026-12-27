@@ -1,6 +1,7 @@
+import { SidebarIcon } from '../workspace/navigation/icons.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PlusIcon, UserIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, AnnotationIcon, PaperclipIcon, NoteIcon, ListIcon, LocationIcon, SunIcon, MoonIcon, FlameIcon, PencilIcon, CloseIcon, StreakFlameIcon, FolderIcon, TargetIcon, TimerIcon, TaskTimePicker, SettingsSwitch, uiText, taskUrgencyLevels, ListDatePicker, ListDeleteDialog, CustomSelect } from '../ui/index.ts';
+import { CloseIcon, PlusIcon, UserIcon, SettingsIcon, BoardTypeIcon, FlagIcon, StarIcon, AnnotationIcon, PaperclipIcon, NoteIcon, ListIcon, LocationIcon, SunIcon, MoonIcon, FlameIcon, PencilIcon, StreakFlameIcon, FolderIcon, TargetIcon, TimerIcon, TaskTimePicker, SettingsSwitch, uiText, taskUrgencyLevels, ListDatePicker, ListDeleteDialog, CustomSelect } from '../ui/index.ts';
 import { SpaceDeletionDialog } from '../workspace/navigation/SpaceDeletionDialogs.tsx';
 import { ArchiveSpaceDialog, SpaceArchiveListDialog } from '../workspace/navigation/SpaceArchiveDialogs.tsx';
 import { originalSpace } from '../workspace/navigation/personalSpaces.ts';
@@ -222,6 +223,17 @@ export function DesignSystem() {
 
           <div className="design-library__blocks">
             <div className="design-library__panel"><h3>Режим создания</h3><CreationModePreview /></div>
+            <div className="design-library__panel">
+              <h3>Переименование задачи</h3>
+              <div className="task-list-card__rename">
+                <input className="task-list-card__task-edit" aria-label="Название задачи" defaultValue="Подготовить материалы" />
+                <button type="button" aria-label="Отменить переименование"><CloseIcon /></button>
+                <button type="button" aria-label="Сохранить название">
+                  <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 10 3.2 3.2L15 6.5" /></svg>
+                </button>
+              </div>
+            </div>
+            <div className="design-library__panel"><h3>Меню задачи</h3><article className="task-list-card" data-theme="blue" style={{ minHeight: 230 }}><div className="task-list-card__task"><span className="task-list-card__task-title">Подготовить материалы</span><div className="task-list-card__task-actions"><div className="task-list-card__menu task-list-card__task-action-menu" role="group" aria-label="Пример меню задачи"><button type="button"><SidebarIcon name="edit" />Редактировать</button><button type="button"><AnnotationIcon />Переименовать</button><button type="button"><SidebarIcon name="plus" />Добавить подзадачу</button><button type="button"><SidebarIcon name="copy" />Дублировать</button><div className="task-list-card__move-entry"><button type="button"><SidebarIcon name="boards" />Переместить</button></div><button className="is-danger" type="button"><SidebarIcon name="trash" />Удалить</button></div></div></div></article><p className="design-library__caption">Клик по трём точкам открывает меню; перетаскивание остаётся на той же ручке. Здесь действия показаны без обращения к API.</p></div>
             <div className="design-library__panel"><h3>Заметка и меню действий</h3><CardMenuPreview /></div>
             <div className="design-library__panel"><h3>Карточка списка</h3><article className="task-list-card" data-theme="blue"><div className="task-list-card__intro"><h2>Работа над проектом</h2><p className="task-list-card__description">Пример текущей карточки и строки задачи.</p></div><ul className="task-list-card__tasks"><li><div className={`task-list-card__task${completed ? ' is-completed' : ''}`}><span className="task-list-card__task-important" aria-label="Важная задача"><StarIcon /></span><span className="task-list-card__task-control"><input type="checkbox" aria-label="Отметить пример задачи выполненным" checked={completed} onChange={(event) => setCompleted(event.target.checked)} /><span className="task-list-card__task-mark" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><path d="m5 10 3.2 3.2L15 6.5" /></svg></span></span><div className="task-list-card__task-content"><div className="task-list-card__task-line"><span className="task-list-card__task-title">{completed ? 'Готово: библиотека интерфейса' : 'Собрать библиотеку интерфейса'}</span></div></div></div></li></ul><span className="task-list-card__flag-tag is-blue">Дизайн</span></article><p className="design-library__caption">Та же звезда и классы строки задачи, что на рабочем экране. Флажок меняет только локальный пример.</p></div>
             <div className="design-library__panel">

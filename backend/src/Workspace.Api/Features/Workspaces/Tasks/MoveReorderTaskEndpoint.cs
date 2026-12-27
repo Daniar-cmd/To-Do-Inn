@@ -93,7 +93,16 @@ public static class MoveReorderTaskEndpoint
             var originalSourceIds = new List<long>(sourceIds);
             var sourceIndex = sourceIds.IndexOf(taskId);
             if (sourceIndex < 0) return Error(404, "Задача не найдена.");
-            sourceIds.RemoveAt(sourceIndex);
+            var childIds = new List<long>();
+            {
+                await using var findChildren = new NpgsqlCommand("SELECT id FROM tasks WHERE parent_task_id = @task AND list_id = @list AND user_id = @owner ORDER BY sort_order, id FOR UPDATE", connection, transaction);
+                findChildren.Parameters.AddWithValue("task", taskId);
+                findChildren.Parameters.AddWithValue("list", sourceListId);
+                findChildren.Parameters.AddWithValue("owner", ownerId);
+                await using var reader = await findChildren.ExecuteReaderAsync(context.RequestAborted);
+                while (await reader.ReadAsync(context.RequestAborted)) childIds.Add(reader.GetInt64(0));
+            }
+            sourceIds.RemoveAll(id => id == taskId || childIds.Contains(id));
             var targetIds = destinationListId == sourceListId
                 ? new List<long>(sourceIds)
                 : await ReadTaskIds(connection, transaction, destinationListId, ownerId, context.RequestAborted);
@@ -105,7 +114,10 @@ public static class MoveReorderTaskEndpoint
                     return Error(404, "Задача не найдена в этом списке.");
                 if (sourceIndex != targetIndex)
                 {
-                    targetIds.Insert(targetIndex, taskId);
+                    var position = targetIds.IndexOf(targetTaskId.Value);
+                    if (position < 0) return Error(404, "Целевая задача не найдена в этом списке.");
+                    if (sourceIndex < targetIndex) position++;
+                    targetIds.InsertRange(position, new[] { taskId }.Concat(childIds));
                     await WriteOrder(connection, transaction, targetIds, ownerId, context.RequestAborted);
                 }
             }
@@ -114,8 +126,12 @@ public static class MoveReorderTaskEndpoint
                 if (targetTaskId == taskId || (targetTaskId is not null && !targetIds.Contains(targetTaskId.Value)))
                     return Error(404, "Целевая задача не найдена в этом списке.");
                 var position = targetTaskId is null ? targetIds.Count : targetIds.IndexOf(targetTaskId.Value);
-                targetIds.Insert(position, taskId);
-                await using (var updateList = new NpgsqlCommand("UPDATE tasks SET list_id = @target WHERE id = @task AND user_id = @owner", connection, transaction))
+                targetIds.InsertRange(position, new[] { taskId }.Concat(childIds));
+                await using (var updateList = new NpgsqlCommand("""
+                    UPDATE tasks SET list_id = @target,
+                        parent_task_id = CASE WHEN id = @task AND list_id <> @target THEN NULL ELSE parent_task_id END
+                    WHERE (id = @task OR parent_task_id = @task) AND user_id = @owner
+                    """, connection, transaction))
                 {
                     updateList.Parameters.Add("target", NpgsqlDbType.Bigint).Value = destinationListId;
                     updateList.Parameters.Add("task", NpgsqlDbType.Bigint).Value = taskId;

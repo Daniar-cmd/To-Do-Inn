@@ -39,6 +39,7 @@ public static class CreateTaskEndpoint
         TimeOnly? scheduledTime;
         int? duration;
         bool hasFlag;
+        long? parentTaskId;
 
         try
         {
@@ -75,6 +76,10 @@ public static class CreateTaskEndpoint
             title = titleValue.GetString()!.Trim(TrimChars);
             if (title.Length == 0 || title.EnumerateRunes().Count() > 240)
                 return Error(422, "Введите название задачи (не более 240 символов).");
+            parentTaskId = input.TryGetProperty("parent_task_id", out var parent) && parent.ValueKind != JsonValueKind.Null
+                ? TaskEndpoints.TryId(parent, out var parsedParent) ? parsedParent : -1
+                : null;
+            if (parentTaskId == -1) return Error(422, "Некорректная родительская задача.");
 
             if (!TryOptionalString(input, "description", out description)
                 || description.EnumerateRunes().Count() > 2000
@@ -119,6 +124,8 @@ public static class CreateTaskEndpoint
             if (!TaskSchedule.TryDuration(input, out _, out duration)
                 || duration is not null && (!hasDate || scheduledTime is null))
                 return Error(422, "Укажите время начала и продолжительность от 1 до 1440 минут.");
+            if (parentTaskId is not null && (description.Length > 0 || !string.IsNullOrEmpty(location) || urgency != 0 || repeat is not null))
+                return Error(422, "Для подзадачи недоступны аннотация, локация, срочность и повторение.");
         }
         catch (Exception exception) when (exception is JsonException || supplied is not null && exception is InvalidOperationException)
         {
@@ -188,6 +195,17 @@ public static class CreateTaskEndpoint
                 lockList.Parameters.Add("list_id", NpgsqlDbType.Bigint).Value = listId;
                 await lockList.ExecuteScalarAsync(context.RequestAborted);
             }
+            if (parentTaskId is not null)
+            {
+                await using var findParent = new NpgsqlCommand("SELECT is_completed FROM tasks WHERE id = @parent AND list_id = @list AND user_id = @owner AND board_id = @board AND parent_task_id IS NULL FOR UPDATE", connection, transaction);
+                findParent.Parameters.Add("parent", NpgsqlDbType.Bigint).Value = parentTaskId.Value;
+                findParent.Parameters.Add("list", NpgsqlDbType.Bigint).Value = listId;
+                findParent.Parameters.Add("owner", NpgsqlDbType.Bigint).Value = ownerId;
+                findParent.Parameters.Add("board", NpgsqlDbType.Bigint).Value = boardId;
+                if (await findParent.ExecuteScalarAsync(context.RequestAborted) is not bool parentCompleted)
+                    return Error(404, "Родительская задача не найдена в этом списке.");
+                if (parentCompleted) return Error(409, "Сначала верните родительскую задачу в активные.");
+            }
 
             if (newFlagName.Length == 0 && hasFlag && flagId is null) return Error(404, "Флаг не найден.");
             var flag = await WorkspaceFlags.ResolveFlag(transaction, boardId,
@@ -206,10 +224,10 @@ public static class CreateTaskEndpoint
             const string insertTaskSql = """
                 INSERT INTO tasks (user_id, list_id, board_id, title, description, is_important, urgency,
                     flag_id, due_date, deadline, location, scheduled_time, duration_minutes, repeat_interval,
-                    repeat_series_id, repeat_anchor_date, sort_order)
+                    repeat_series_id, repeat_anchor_date, sort_order, parent_task_id)
                 VALUES (@owner, @list, @board, @title, @description, @important, @urgency,
                     @flag, @due_date, @deadline, @location, @scheduled_time, @duration, @repeat,
-                    @series, @anchor, @sort_order) RETURNING id
+                    @series, @anchor, @sort_order, @parent) RETURNING id
                 """;
             long taskId;
             await using (var insertTask = new NpgsqlCommand(insertTaskSql, connection, transaction))
@@ -231,13 +249,15 @@ public static class CreateTaskEndpoint
                 insertTask.Parameters.Add("series", NpgsqlDbType.Uuid).Value = repeat is null ? DBNull.Value : Guid.NewGuid();
                 insertTask.Parameters.Add("anchor", NpgsqlDbType.Date).Value = (object?)(dueDate ?? deadline) ?? DBNull.Value;
                 insertTask.Parameters.Add("sort_order", NpgsqlDbType.Bigint).Value = order;
+                insertTask.Parameters.Add("parent", NpgsqlDbType.Bigint).Value = (object?)parentTaskId ?? DBNull.Value;
                 taskId = (long)(await insertTask.ExecuteScalarAsync(context.RequestAborted))!;
             }
             await transaction.CommitAsync(context.RequestAborted);
 
             var task = new Dictionary<string, object?>
             {
-                ["id"] = taskId, ["list_id"] = listId, ["title"] = title, ["is_completed"] = false,
+                ["id"] = taskId, ["list_id"] = listId, ["parent_task_id"] = parentTaskId,
+                ["title"] = title, ["is_completed"] = false,
                 ["description"] = description, ["is_important"] = important, ["urgency"] = urgency,
                 ["due_date"] = dueText, ["deadline"] = deadlineText, ["location"] = location,
                 ["scheduled_time"] = scheduledTime?.ToString("HH:mm:ss", CultureInfo.InvariantCulture),

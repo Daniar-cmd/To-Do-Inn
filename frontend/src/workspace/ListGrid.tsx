@@ -259,7 +259,7 @@ export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, re
       const active = taskGesture.current;
       if (!active || active.placeholder.parentElement === null) return;
       const before = captureRows();
-      const rows = [...ul.querySelectorAll(':scope > li[data-task-id]:not(.is-task-drag-source)')];
+      const rows = [...ul.querySelectorAll(':scope > li[data-task-id]:not([data-task-child]):not(.is-task-drag-source)')];
       const target = rows.find((row) => point.clientY < row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2);
       if (target) ul.insertBefore(active.placeholder, target);
       else ul.append(active.placeholder);
@@ -395,10 +395,10 @@ export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, re
       const handle = (event.target as Element).closest<HTMLElement>('.task-list-card__task-menu');
       const source = handle?.closest<HTMLLIElement>('li[data-task-id]');
       const ul = source?.closest<HTMLElement>('.task-list-card__tasks:not(.is-completed)');
-      if (!source || !ul || !grid!.contains(ul)) return;
+      if (!source || source.dataset.taskChild || !ul || !grid!.contains(ul)) return;
       const bounds = source.getBoundingClientRect();
       let nextRow = source.nextElementSibling;
-      while (nextRow && !nextRow.matches('li[data-task-id]')) nextRow = nextRow.nextElementSibling;
+      while (nextRow && !nextRow.matches('li[data-task-id]:not([data-task-child])')) nextRow = nextRow.nextElementSibling;
       taskGesture.current = {
         source, sourceListId: ul.dataset.listId, boardId: ul.dataset.boardId, taskId: source.dataset.taskId,
         handle: handle!,
@@ -838,7 +838,8 @@ export function ListGrid({ lists, notes = [], renderNote, onSwap, onMoveTask, re
     {error && <p className="task-list-card__error" role="alert">{error}</p>}
     <div ref={gridRef} className={`workspace-lists__items list-grid${dragId !== null ? ' is-dragging' : ''}`} aria-busy={saving}>
       {lists.map((list) => <div key={list.id} ref={(node) => { if (node) slots.current.set(listSlotKey(list.id), node); else slots.current.delete(listSlotKey(list.id)); }} className={`list-grid__slot${listSlotKey(list.id) === dragId ? ' is-drag-source' : ''}`} tabIndex={readOnly ? undefined : -1} onClick={readOnly ? undefined : (event) => {
-        if (focusedId !== null || (event.target as Element).closest('.task-list-card__meta-tags, .task-list-card__task-title, [role="dialog"], [role="alertdialog"], button, input, textarea, select, label, details, summary, a, [draggable="true"]')) return;
+        if (focusedId !== null || event.currentTarget.querySelector('dialog[open]')) return;
+        if ((event.target as Element).closest('dialog, .task-list-card__meta-tags, .task-list-card__task-title, [role="dialog"], [role="alertdialog"], button, input, textarea, select, label, details, summary, a, [draggable="true"]')) return;
         openCard(listSlotKey(list.id), event.currentTarget);
       }}>
         {children(list, readOnly ? undefined : {

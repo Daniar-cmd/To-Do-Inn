@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
@@ -85,6 +86,7 @@ internal sealed class ApiHosting
             builder.Services.AddSingleton<AuthChallengeStore>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<PasswordRecovery>();
+            builder.Services.TryAddSingleton<ISmtpTransport, SmtpTransport>();
             builder.Services.AddSingleton<PreviewMail>();
             builder.Services.AddAuthentication().AddCookie(AuthPreviewIdentity.Scheme, options =>
             {

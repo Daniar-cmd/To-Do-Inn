@@ -28,6 +28,7 @@ export type UndoSpace = { id: Id; name: string; delete_at: string };
 export type Task = {
   id: Id;
   list_id: Id;
+  parent_task_id?: Id | null;
   title: string;
   description: string;
   is_completed: boolean;
@@ -106,6 +107,7 @@ export type WorkspaceHomeData = {
 };
 
 export type HomeCalendarEvent = {
+  parent_task_id?: Id | null;
   id: Id;
   board_id: Id;
   board_name: string;
@@ -116,4 +118,8 @@ export type HomeCalendarEvent = {
   time: string | null;
   duration_minutes?: number | null;
   is_deadline: boolean;
+  is_completed?: boolean;
+  repeat_interval?: string | null;
+  is_repeat?: boolean;
+  is_projected?: boolean;
 };
