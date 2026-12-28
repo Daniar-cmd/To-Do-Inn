@@ -9,8 +9,7 @@ import { federalHoliday, weekStart, weekdays } from './calendarDates.ts';
 import { calendarDays, dateKey } from './listDate.ts';
 import { SidebarIcon } from './navigation/icons.tsx';
 import type { Board, Flag, HomeCalendarEvent, List } from './types.ts';
-import { useTaskComposer } from './useTaskComposer.tsx';
-import { TaskDestinationPicker } from './TaskDestinationPicker.tsx';
+import { useQuickTask } from './useQuickTask.tsx';
 import { MobileCalendarMonths, useMobileCalendar } from './MobileCalendarMonths.tsx';
 
 import { formatTaskTime } from './taskTime.ts';
@@ -37,7 +36,8 @@ function timeLabel(event: HomeCalendarEvent, showRepeat = false) {
   return showRepeat && repeat ? label + ' · Повторяется ' + repeat : label;
 }
 
-export function WorkspaceCalendar({ filterKey, boardId, boards = [], lists, flags, csrfToken, onOpenTask, onTaskCreated, onFlagCreated }: {
+export function WorkspaceCalendar({ global = false, filterKey, boardId, boards = [], lists, flags, csrfToken, onOpenTask, onTaskCreated, onFlagCreated }: {
+  global?: boolean;
   boardId: number;
   boards?: Board[];
   filterKey?: string;
@@ -65,20 +65,13 @@ export function WorkspaceCalendar({ filterKey, boardId, boards = [], lists, flag
   const dateButtonRef = useRef<HTMLButtonElement>(null);
   const [context, setContext] = useState<({ day: string } | { entry: HomeCalendarEvent }) & { left: number; top: number } | null>(null);
   const [eventDialog, setEventDialog] = useState<{ entry: HomeCalendarEvent; action: 'delete' }>();
-  const [destination, setDestination] = useState<List>();
   const [revision, setRevision] = useState(0);
-  const [composerError, setComposerError] = useState('');
   const [editError, setEditError] = useState('');
   const editRequest = useRef<AbortController>(null);
   useEffect(() => () => editRequest.current?.abort(), [boardId]);
-  const { taskComposer, openForDate, openForEdit } = useTaskComposer({
-    list: destination, flags, csrfToken, onFlagCreated, anchorRef: calendarRef,
-    returnFocusRef: dateButtonRef, error: composerError, setError: setComposerError,
-    onChange: id => { setRevision(value => value + 1); onTaskCreated(id); },
-    inboxBoardId: boardId,
-    destination: disabled => <TaskDestinationPicker boards={boards.length ? boards : [{ id: boardId, name: 'Текущая доска' }]}
-      activeBoardId={boardId} activeLists={lists} selectedList={destination} disabled={disabled}
-      onList={list => { setDestination(list); setComposerError(''); }} />,
+  const { taskComposer, openQuickTask, openForEdit } = useQuickTask({
+    boardId, boards, lists, flags, csrfToken, onFlagCreated, anchorRef: calendarRef, returnFocusRef: dateButtonRef,
+    onTaskCreated: id => { setRevision(value => value + 1); onTaskCreated(id); },
   });
 
   useEffect(() => {
@@ -145,13 +138,13 @@ export function WorkspaceCalendar({ filterKey, boardId, boards = [], lists, flag
     const controller = new AbortController();
     if (yearView) setResult(undefined);
     if (yearView) return;
-    getWorkspaceHome(boardId, queryMonth, week, controller.signal).then(data => {
+    getWorkspaceHome(boardId, queryMonth, week, controller.signal, global).then(data => {
       if (!controller.signal.aborted) setResult({ boardId, month: queryMonth, events: data.events });
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ boardId, month: queryMonth, events: null });
     });
     return () => controller.abort();
-  }, [boardId, queryMonth, week, revision, yearView]);
+  }, [boardId, queryMonth, week, revision, yearView, global]);
 
   async function editEvent(entry: HomeCalendarEvent) {
     editRequest.current?.abort();
@@ -221,9 +214,8 @@ export function WorkspaceCalendar({ filterKey, boardId, boards = [], lists, flag
 
   function openTask(day: string | null, trigger?: HTMLButtonElement, schedule?: { start: string; duration: number }) {
     if (trigger) dateButtonRef.current = trigger;
-    setDestination(undefined);
     editRequest.current?.abort();
-    openForDate(day, schedule);
+    openQuickTask(day, schedule);
   }
 
   function closeMobileDay() {

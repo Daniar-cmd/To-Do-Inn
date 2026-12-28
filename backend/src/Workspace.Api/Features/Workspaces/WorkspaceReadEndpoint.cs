@@ -30,7 +30,7 @@ internal static partial class WorkspaceReadEndpoint
 
     internal static async Task<IResult> ReadForUser(long userId, long? passwordVersion, long? boardId, string search,
         IConfiguration configuration, ILoggerFactory loggerFactory, CancellationToken cancellation,
-        bool spaceView = false, long? flagId = null, (DateOnly Month, DateOnly CurrentWeek)? home = null, bool trash = false, bool inbox = false)
+        bool spaceView = false, long? flagId = null, (DateOnly Month, DateOnly CurrentWeek)? home = null, bool trash = false, bool inbox = false, bool global = false)
     {
         var invalidSearch = search.EnumerateRunes().Count() > 120
             || search.Any(character => character < ' ' || character == '\u007f');
@@ -52,6 +52,7 @@ internal static partial class WorkspaceReadEndpoint
             var account = passwordVersion is null ? "WITH request_user AS (SELECT 1)" : SessionUserSql;
             await using var command = new NpgsqlCommand(account + AccessibleBoardsSql + query + ReadResultSql, connection);
             command.Parameters.AddWithValue("user_id", userId);
+            command.Parameters.AddWithValue("global", global);
             if (passwordVersion is long version) command.Parameters.AddWithValue("version", version);
             if (!invalidSearch)
             {
@@ -63,6 +64,9 @@ internal static partial class WorkspaceReadEndpoint
                 {
                     command.Parameters.Add("flag_id", NpgsqlDbType.Bigint).Value = (object?)flagId ?? DBNull.Value;
                     command.Parameters.AddWithValue("inbox", inbox);
+                }
+                if (spaceView || (!trash && home is null && search.Length == 0))
+                {
                     command.Parameters.AddWithValue("inbox_name", WorkspaceInbox.ListName);
                     command.Parameters.AddWithValue("calendar_inbox_description", WorkspaceInbox.CalendarListDescription);
                 }
@@ -161,10 +165,11 @@ internal static partial class WorkspaceReadEndpoint
             LEFT JOIN workspace_board_flags f ON f.id = t.flag_id AND f.board_id = t.board_id
         ), flag_rows AS (
             SELECT f.board_id, f.name, jsonb_build_object(
-                'id', f.id, 'board_id', f.board_id, 'name', f.name, 'color', f.color
+                'id', f.id, 'board_id', f.board_id, 'source_board_id', origin.board_id, 'name', f.name, 'color', f.color
             ) AS payload
             FROM workspace_board_flags f
             JOIN accessible_boards b ON b.id = f.board_id
+            JOIN user_flags origin ON origin.id = f.id
         )
 
         """;
@@ -177,6 +182,16 @@ internal static partial class WorkspaceReadEndpoint
                     AND (s.id = b.personal_space_id OR s.is_original AND b.personal_space_id IS NULL AND b.corporate_account_id IS NULL)),
                 (b.personal_space_id IS NOT NULL), (b.corporate_account_id IS NULL), b.is_default DESC, b.id
             LIMIT 1
+        ), scope_boards AS (
+            SELECT a.id, a.corporate_account_id, a.personal_space_id
+            FROM accessible_boards a CROSS JOIN selected s
+            WHERE (NOT @global AND a.corporate_account_id IS NOT DISTINCT FROM s.corporate_account_id
+                AND a.personal_space_id IS NOT DISTINCT FROM s.personal_space_id)
+              OR (@global AND NOT EXISTS (
+                SELECT 1 FROM personal_spaces p WHERE p.user_id = @user_id
+                  AND (p.archived_at IS NOT NULL OR p.delete_at IS NOT NULL)
+                  AND (p.id = a.personal_space_id OR p.is_original AND a.personal_space_id IS NULL AND a.corporate_account_id IS NULL)
+              ))
         )
         """;
 
@@ -184,6 +199,14 @@ internal static partial class WorkspaceReadEndpoint
         , workspace_result AS (
         SELECT jsonb_build_object('success', true, 'data', jsonb_build_object(
             'board', b.payload,
+            'inbox_count', (SELECT count(*) FROM list_rows l
+                JOIN scope_boards a ON a.id = l.board_id
+                WHERE l.name = @inbox_name OR l.description = @calendar_inbox_description),
+            'trash_has_items', EXISTS (SELECT 1 FROM workspace_list_trash t
+                WHERE t.deleted_by = @user_id
+                  AND EXISTS (SELECT 1 FROM scope_boards a
+                    WHERE a.corporate_account_id IS NOT DISTINCT FROM t.corporate_account_id
+                      AND a.personal_space_id IS NOT DISTINCT FROM t.personal_space_id)),
             'storage', ({{WorkspaceStorage.SelectSql}}),
             'boards', (SELECT jsonb_agg(payload ORDER BY (personal_space_id IS NOT NULL), (corporate_account_id IS NULL), is_default DESC, id)
                        FROM accessible_boards),
@@ -209,19 +232,19 @@ internal static partial class WorkspaceReadEndpoint
                 WHERE m.user_id = @user_id AND m.accepted_at IS NOT NULL
             ), '[]'::jsonb),
             'flags', COALESCE((SELECT jsonb_agg(f.payload ORDER BY f.name)
-                               FROM flag_rows f WHERE f.board_id = b.id), '[]'::jsonb),
+                               FROM flag_rows f WHERE CASE WHEN @global THEN f.board_id IN (SELECT id FROM scope_boards) ELSE f.board_id = b.id END), '[]'::jsonb),
             'lists', COALESCE((
                 SELECT jsonb_agg(l.payload ORDER BY l.is_pinned DESC,
                     CASE WHEN b.lists_order_customized THEN l.sort_order END,
                     CASE WHEN b.lists_order_customized THEN l.id END,
                     CASE WHEN NOT b.lists_order_customized THEN l.created_at END DESC,
                     l.id DESC)
-                FROM list_rows l WHERE l.board_id = b.id
+                FROM list_rows l WHERE CASE WHEN @global THEN l.board_id IN (SELECT id FROM scope_boards) ELSE l.board_id = b.id END
             ), '[]'::jsonb),
             'notes', COALESCE((SELECT jsonb_agg(n.payload ORDER BY n.is_pinned DESC, n.sort_order, n.created_at DESC, n.id DESC)
-                               FROM note_rows n WHERE n.board_id = b.id), '[]'::jsonb),
+                               FROM note_rows n WHERE CASE WHEN @global THEN n.board_id IN (SELECT id FROM scope_boards) ELSE n.board_id = b.id END), '[]'::jsonb),
             'tasks', COALESCE((SELECT jsonb_agg(t.payload ORDER BY t.list_id, t.sort_order, t.id)
-                               FROM task_rows t WHERE t.board_id = b.id), '[]'::jsonb)
+                               FROM task_rows t WHERE CASE WHEN @global THEN t.board_id IN (SELECT id FROM scope_boards) ELSE t.board_id = b.id END), '[]'::jsonb)
         ))::text AS payload FROM selected b
         )
         """;
@@ -246,15 +269,11 @@ internal static partial class WorkspaceReadEndpoint
         """;
 
     private const string SpaceViewSql = """
-        , space_boards AS (
-            SELECT b.id FROM accessible_boards b
-            JOIN selected s ON s.corporate_account_id IS NOT DISTINCT FROM b.corporate_account_id
-                AND s.personal_space_id IS NOT DISTINCT FROM b.personal_space_id
-        ), matched_lists AS (
-            SELECT l.* FROM list_rows l JOIN space_boards b ON b.id = l.board_id
+        , matched_lists AS (
+            SELECT l.* FROM list_rows l JOIN scope_boards b ON b.id = l.board_id
             WHERE CASE WHEN @inbox THEN l.name = @inbox_name OR l.description = @calendar_inbox_description WHEN @flag_id IS NULL THEN l.is_important ELSE l.flag_id = @flag_id END
         ), matched_tasks AS (
-            SELECT t.* FROM task_rows t JOIN space_boards b ON b.id = t.board_id
+            SELECT t.* FROM task_rows t JOIN scope_boards b ON b.id = t.board_id
             WHERE NOT @inbox AND CASE WHEN @flag_id IS NULL THEN t.is_important ELSE t.flag_id = @flag_id END
         ), workspace_result AS (
             SELECT jsonb_build_object('success', true, 'data', jsonb_build_object(
@@ -265,7 +284,7 @@ internal static partial class WorkspaceReadEndpoint
                     FROM task_rows t WHERE t.list_id IN (SELECT id FROM matched_lists)
                         OR t.id IN (SELECT id FROM matched_tasks)), '[]'::jsonb),
                 'notes', COALESCE((SELECT jsonb_agg(n.payload ORDER BY n.is_pinned DESC, n.created_at DESC, n.id DESC)
-                    FROM note_rows n JOIN space_boards b ON b.id = n.board_id
+                    FROM note_rows n JOIN scope_boards b ON b.id = n.board_id
                     WHERE NOT @inbox AND CASE WHEN @flag_id IS NULL THEN n.is_important ELSE n.flag_id = @flag_id END), '[]'::jsonb)
             ))::text AS payload WHERE EXISTS (SELECT 1 FROM selected)
         )

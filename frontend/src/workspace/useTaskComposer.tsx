@@ -168,9 +168,16 @@ export function useTaskComposer({
     return () => document.removeEventListener('pointerdown', closeTaskOptions);
   }, [taskMoreOptionsOpen, taskFlagOpen, taskDateOpen, taskTimeOpen]);
 
+  const targetBoardId = editing?.boardId ?? list?.board_id ?? inboxBoardId;
+  const availableFlags = flags.filter(flag => !flag.board_id || flag.board_id === targetBoardId);
+  useEffect(() => {
+    if (taskFlagId && flags.some(flag => flag.id === taskFlagId && flag.board_id && flag.board_id !== targetBoardId)) {
+      setTaskFlagId('');
+    }
+  }, [flags, targetBoardId, taskFlagId]);
+
   async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const targetBoardId = editing?.boardId ?? list?.board_id ?? inboxBoardId;
     if (targetBoardId === undefined || !taskName.trim() || !validDuration || addingTaskRef.current) return;
     addingTaskRef.current = true;
     setAddingTask(true);
@@ -328,8 +335,8 @@ export function useTaskComposer({
              <div id={`task-flags-${composerId}`} className="flag-picker__panel" hidden={!taskFlagOpen}>
               <p className="flag-picker__title">Выберите флаг</p>
                <button className={`flag-picker__choice${!taskFlagId && !taskNewFlagName ? ' is-selected' : ''}`} type="button" aria-pressed={!taskFlagId && !taskNewFlagName} onClick={() => { setTaskFlagId(''); setTaskNewFlagName(''); setTaskFlagOpen(false); }}>Без флага</button>
-               <div className="flag-picker__existing">{flags.map((flag) => <button className={`flag-picker__choice${String(taskFlagId) === String(flag.id) && !taskNewFlagName ? ' is-selected' : ''}`} type="button" key={flag.id} aria-pressed={String(taskFlagId) === String(flag.id) && !taskNewFlagName} onClick={() => { setTaskFlagId(flag.id); setTaskNewFlagName(''); setTaskFlagOpen(false); }}><FlagIcon color={flag.color} /><span>{flag.name}</span></button>)}</div>
-               {flags.length === 0 && <p className="task-create-flag-empty">Флагов пока нет — создайте первый ниже.</p>}
+               <div className="flag-picker__existing">{availableFlags.map((flag) => <button className={`flag-picker__choice${String(taskFlagId) === String(flag.id) && !taskNewFlagName ? ' is-selected' : ''}`} type="button" key={flag.id} aria-pressed={String(taskFlagId) === String(flag.id) && !taskNewFlagName} onClick={() => { setTaskFlagId(flag.id); setTaskNewFlagName(''); setTaskFlagOpen(false); }}><FlagIcon color={flag.color} /><span>{flag.name}</span></button>)}</div>
+               {availableFlags.length === 0 && <p className="task-create-flag-empty">Флагов пока нет — создайте первый ниже.</p>}
               <label className="flag-picker__custom-label" htmlFor={`task-flag-name-${composerId}`}>Или создайте свой</label>
                <div className="flag-picker__create-row"><input className="flag-picker__custom-input" id={`task-flag-name-${composerId}`} maxLength={40} placeholder="Название флага" value={taskNewFlagName} onChange={(event) => { setTaskNewFlagName(event.target.value); setTaskFlagId(''); }} /></div>
             </div>

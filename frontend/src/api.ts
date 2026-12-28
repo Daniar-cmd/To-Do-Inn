@@ -65,13 +65,14 @@ export async function sendAuthRequest(action: string, data: Record<string, unkno
   return request(authEndpoint, { method: 'POST', data: { action, ...data }, csrfToken });
 }
 
-export async function getWorkspace(boardId: number | string | null = null, { signal }: { signal?: AbortSignal } = {}) {
+export async function getWorkspace(boardId: number | string | null = null, { signal, global = false }: { signal?: AbortSignal; global?: boolean } = {}) {
   const query = boardId === null ? '' : `?${new URLSearchParams({ board_id: String(boardId) })}`;
-  return request(`${workspaceEndpoint}${query}`, { signal });
+  return request(`${workspaceEndpoint}${query}${global && query ? "&scope=global" : ""}`, { signal });
 }
 
-export function getWorkspaceHome(boardId: number, month: string, currentWeek: string, signal: AbortSignal): Promise<WorkspaceHomeData> {
+export function getWorkspaceHome(boardId: number, month: string, currentWeek: string, signal: AbortSignal, global = false): Promise<WorkspaceHomeData> {
   const params = new URLSearchParams({ board_id: String(boardId), view: 'home', month, current_week: currentWeek });
+  if (global) params.set("scope", "global");
   return request(workspaceEndpoint + '?' + params, { signal });
 }
 
@@ -80,13 +81,15 @@ export type TrashedList = {
   list: List; tasks: Task[];
 };
 
-export function getWorkspaceTrash(boardId: number, signal: AbortSignal): Promise<{ lists: TrashedList[] }> {
+export function getWorkspaceTrash(boardId: number, signal: AbortSignal, global = false): Promise<{ lists: TrashedList[] }> {
   const query = new URLSearchParams({ board_id: String(boardId), view: 'trash' });
+  if (global) query.set("scope", "global");
   return request(`${workspaceEndpoint}?${query}`, { signal });
 }
 
-export function getWorkspaceSpaceView(boardId: number, view: string, signal: AbortSignal) {
+export function getWorkspaceSpaceView(boardId: number, view: string, signal: AbortSignal, global = false) {
   const params = new URLSearchParams({ board_id: String(boardId), view });
+  if (global) params.set("scope", "global");
   return request(workspaceEndpoint + '?' + params, { signal });
 }
 

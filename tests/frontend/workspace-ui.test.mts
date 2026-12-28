@@ -97,7 +97,7 @@ test('workspace components render safely and guard editing/deletion event handle
           function Probe() {
             const nodes = elements(WorkspaceCalendar({
               boardId: 1, boards: [{ id: 1, name: 'Личная' }, { id: 3, name: 'Работа' }],
-              lists: [{ id: 2, name: 'Планы' }], flags: [], csrfToken: 'test',
+              lists: [{ id: 2, board_id: 1, name: 'Планы' }], flags: [], csrfToken: 'test',
               onOpenTask() {}, onTaskCreated() {}, onFlagCreated() {},
             }));
             if (!opened) {

@@ -28,6 +28,7 @@ export function CreateSpaceDialog({ space, theme = 'light', onCreate, onClose, o
   canDelete?: boolean;
 }) {
   const id = useId();
+  const global = space?.icon === 'globe';
   const savedAccent = space?.accent ?? defaultSpaceAccent;
   const isCustomAccent = savedAccent !== 'monochrome' && !spacePalette.some(color => color.value === savedAccent);
   const [draft, setDraft] = useState<SpaceDraft>(() => space ? {
@@ -120,7 +121,7 @@ export function CreateSpaceDialog({ space, theme = 'light', onCreate, onClose, o
   }
 
   return <WidgetDialog className={`workspace-space-dialog${monochrome ? ' is-monochrome' : ''}`}
-    style={style} title={space ? 'Настройки пространства' : 'Новое пространство'} canSave={!draft.name.trim() || canSave}
+    style={style} title={global ? 'Глобал' : space ? 'Настройки пространства' : 'Новое пространство'} canSave={!draft.name.trim() || canSave}
     saveLabel={space ? 'Сохранить' : 'Создать пространство'} busy={saving} onSave={() => void save()} onClose={onClose}
     leadingAction={onDelete && <span className="workspace-space-dialog__lifecycle-actions">
       <button className="workspace-space-dialog__lifecycle workspace-space-dialog__lifecycle--delete" type="button"
@@ -128,6 +129,7 @@ export function CreateSpaceDialog({ space, theme = 'light', onCreate, onClose, o
       <button className="workspace-space-dialog__lifecycle workspace-space-dialog__lifecycle--archive" type="button"
         aria-label="Архивировать пространство" disabled={saving || !canDelete || !onArchive} onClick={onArchive}><SidebarIcon name="archive" /></button>
     </span>}>
+    {!global && <>
     <label className="board-form-dialog__field">
       <span>Название <b aria-hidden="true">*</b></span>
       <input ref={nameInput} autoFocus required maxLength={60} value={draft.name}
@@ -173,6 +175,7 @@ export function CreateSpaceDialog({ space, theme = 'light', onCreate, onClose, o
           aria-label="Убрать SVG" onClick={() => selectIcon(previousIcon.current)}><CloseIcon /></button>}
       </div>
     </fieldset>
+    </>}
     <fieldset className="workspace-space-dialog__choices" disabled={saving}>
       <legend>Акцентный цвет</legend>
       <div className="workspace-space-dialog__colors">
@@ -188,13 +191,13 @@ export function CreateSpaceDialog({ space, theme = 'light', onCreate, onClose, o
           <span className="workspace-space-dialog__mode-swatch is-mono" aria-hidden="true" />
           <span>Monochrome<small id={id + '-mono-help'}>Чёрно-белый акцент</small></span>
         </label>
-        <label className="workspace-space-dialog__mode">
+        {!global && <label className="workspace-space-dialog__mode">
           <input type="radio" name={id + '-accent'} checked={draft.accent === 'custom'} onChange={() => selectAccent('custom')} />
           <span className={`workspace-space-dialog__mode-swatch ${customColor ? 'is-custom' : 'is-rgb'}`} aria-hidden="true" />
           <span>Мой цвет</span>
-        </label>
+        </label>}
       </div>
-      {draft.accent === 'custom' && <div className="workspace-space-dialog__color-field">
+      {!global && draft.accent === 'custom' && <div className="workspace-space-dialog__color-field">
         <label className="workspace-space-dialog__picker">
           <span style={{ backgroundColor: rgb }} />
           <input type="color" aria-label="Открыть палитру RGB" value={rgb} onChange={event => changeCustomColor(event.target.value)} />

@@ -16,7 +16,7 @@ import { trackBoardVisit, trackCompletion, widgetsKey } from './widgets/homeWidg
 import { CreateSpaceDialog, type SpaceDraft } from './navigation/CreateSpaceDialog.tsx';
 import { PendingSpaceDialog, SpaceDeletionDialog, SpaceUndoToast } from './navigation/SpaceDeletionDialogs.tsx';
 import { ArchivedSpaceDialog, ArchiveSpaceDialog, SpaceArchiveListDialog } from './navigation/SpaceArchiveDialogs.tsx';
-import { accentInk, boardSpaceKey, originalSpace, personalSpaceKey, spaceAccentForTheme } from './navigation/personalSpaces.ts';
+import { activeSpaceBoards, globalSpace, accentInk, boardSpaceKey, originalSpace, personalSpaceKey, spaceAccentForTheme } from './navigation/personalSpaces.ts';
 import { MoveDestinationPicker } from './MoveDestinationPicker.tsx';
 import { WorkspaceSidebar } from './navigation/WorkspaceSidebar.tsx';
 import { SidebarIcon } from './navigation/icons.tsx';
@@ -92,6 +92,14 @@ export function Workspace() {
   const [board, setBoard] = useState<Board | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
   const [personalSpaces, setPersonalSpaces] = useState<PersonalSpace[]>([]);
+  const [global, setGlobal] = useState(false);
+  const [globalAccent, setGlobalAccent] = useState<string>();
+  const activeBoards = useMemo(() => activeSpaceBoards(boards, personalSpaces), [boards, personalSpaces]);
+  const hasGlobal = new Set(activeBoards.map(boardSpaceKey)).size > 1;
+  const globalAccentKey = 'todo-inn-global-accent-' + account?.id;
+  const globalSettings = useMemo(() => hasGlobal
+    ? globalSpace(globalAccent ?? readSidebarPreference(globalAccentKey, ''))
+    : undefined, [hasGlobal, globalAccent, globalAccentKey]);
   const [spaceCreationOpen, setSpaceCreationOpen] = useState(false);
   const [spaceSettings, setSpaceSettings] = useState<PersonalSpace | null>(null);
   const [spaceDeletion, setSpaceDeletion] = useState(false);
@@ -120,6 +128,7 @@ export function Workspace() {
   const [boardFormError, setBoardFormError] = useState('');
   const [creatingBoard, setCreatingBoard] = useState(false);
   const [copyingBoard, setCopyingBoard] = useState(false);
+  const [sidebarCounts, setSidebarCounts] = useState({ inboxCount: 0, trashHasItems: false });
   const [storage, setStorage] = useState<WorkspaceStorage | null>(null);
   const [flags, setFlags] = useState<Flag[]>([]);
   const [lists, setLists] = useState<List[]>([]);
@@ -131,7 +140,7 @@ export function Workspace() {
   const [aboutLinkOpen, setAboutLinkOpen] = useState(false);
   const sidebarVisibilityKey = account ? `todo-inn-sidebar-visibility-${account.id}` : null;
   const sidebarLayoutKey = account ? `todo-inn-sidebar-layout-${account.id}` : null;
-  const sidebarOrderKey = account && board ? `todo-inn-sidebar-order-${account.id}-${boardSpaceKey(board)}` : null;
+  const sidebarOrderKey = account && board ? `todo-inn-sidebar-order-${account.id}-${global ? "global" : boardSpaceKey(board)}` : null;
   const savedSidebarVisibility = useMemo(() => sidebarVisibilityKey ? readSidebarPreference<SidebarVisibility>(sidebarVisibilityKey, {}) : {}, [sidebarVisibilityKey]);
   const savedSidebarLayout = useMemo(() => sidebarLayoutKey ? readSidebarPreference<SidebarLayout>(sidebarLayoutKey, {}) : {}, [sidebarLayoutKey]);
   const [sidebarLayoutOverride, setSidebarLayout] = useState<{ key: string; value: SidebarLayout }>();
@@ -152,7 +161,7 @@ export function Workspace() {
   const [spaceRevision, setSpaceRevision] = useState(0);
   const [spaceContent, setSpaceContent] = useState<{ key: string; lists: List[]; notes: Note[]; tasks: Task[] } | null>(null);
   const [spaceError, setSpaceError] = useState<{ key: string; message: string } | null>(null);
-  const spaceKey = isSpaceView && board ? board.id + ':' + filter : '';
+  const spaceKey = isSpaceView && board ? board.id + ':' + global + ':' + filter : '';
   const spaceBoardId = board?.id;
 
   useEffect(() => {
@@ -163,7 +172,7 @@ export function Workspace() {
     }
     const controller = new AbortController();
     setSpaceError(null);
-    getWorkspaceSpaceView(spaceBoardId, filter, controller.signal)
+    getWorkspaceSpaceView(spaceBoardId, filter, controller.signal, global)
       .then(result => {
         if (!controller.signal.aborted) {
           setSpaceContent({ key: spaceKey, lists: result.lists, notes: result.notes, tasks: result.tasks });
@@ -173,7 +182,7 @@ export function Workspace() {
         if (!controller.signal.aborted) setSpaceError({ key: spaceKey, message: (error as Error).message });
       });
     return () => controller.abort();
-  }, [spaceKey, spaceBoardId, filter, spaceRevision]);
+  }, [spaceKey, spaceBoardId, filter, spaceRevision, global]);
   const activeSpaceContent = spaceContent?.key === spaceKey ? spaceContent : null;
   const visibleTasks = isSpaceView ? activeSpaceContent?.tasks : tasks;
   const tasksByList = useMemo(() => groupTasksByList(visibleTasks ?? []), [visibleTasks]);
@@ -300,7 +309,7 @@ export function Workspace() {
         setUndoSpaces(workspace.undo_spaces ?? []);
         setCorporateAccounts(workspace.corporate_accounts || []);
         setFlags(workspace.flags);
-        setStorage(workspace.storage ?? null);
+        updateWorkspaceSummary(workspace);
         setLists(workspace.lists);
         setNotes(workspace.notes || []);
         setTasks(workspace.tasks || []);
@@ -429,7 +438,7 @@ export function Workspace() {
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [nextSpaceExpiry, board?.id]);
 
-  const activeWidgetsKey = account && board ? widgetsKey(account.id, boardSpaceKey(board)) : null;
+  const activeWidgetsKey = account && board ? widgetsKey(account.id, global ? "global" : boardSpaceKey(board)) : null;
   const pomodoro = usePomodoro(account?.id ?? null, activeWidgetsKey);
   useEffect(() => {
     if (activeWidgetsKey && board && filter === 'board') trackBoardVisit(activeWidgetsKey, board.id);
@@ -440,7 +449,7 @@ export function Workspace() {
     if (source && account) trackCompletion(widgetsKey(account.id, boardSpaceKey(source)), taskId, completed);
   }
 
-  async function selectBoard(boardId: number, view: 'board' | 'all' = 'board', taskId: number | null = null, force = false, fullscreen = false) {
+  async function selectBoard(boardId: number, view: 'board' | 'all' = 'board', taskId: number | null = null, force = false, fullscreen = false, nextGlobal = false) {
     const requestId = ++workspaceRequestId.current;
     activeBoardId.current = String(boardId);
     function focusTask(boardTasks: Task[]) {
@@ -448,14 +457,15 @@ export function Workspace() {
       setFullscreenTask(task ? { listId: task.list_id, taskId: task.id } : null);
       setCalendarTaskId(task ? null : taskId);
     }
-    if (!force && String(boardId) === String(board!.id)) {
+    if (!force && global === nextGlobal && String(boardId) === String(board!.id)) {
       setFilter(view);
       focusTask(tasks);
       return;
     }
     try {
-      const workspace = await getWorkspace(boardId);
+      const workspace = await getWorkspace(boardId, { global: nextGlobal });
       if (requestId !== workspaceRequestId.current) return;
+      setGlobal(nextGlobal);
       setBoard(workspace.board);
       try {
         if (account?.id) window.localStorage.setItem(`todo-inn-last-board-${account.id}`, String(workspace.board!.id));
@@ -465,7 +475,7 @@ export function Workspace() {
       setUndoSpaces(workspace.undo_spaces ?? []);
       setCorporateAccounts(workspace.corporate_accounts || []);
       setFlags(workspace.flags);
-      setStorage(workspace.storage ?? null);
+      updateWorkspaceSummary(workspace);
       setLists(workspace.lists);
       setNotes(workspace.notes || []);
       setTasks(workspace.tasks || []);
@@ -487,17 +497,25 @@ export function Workspace() {
     void selectBoard(boardId, 'board', taskId);
   }
 
+  function updateWorkspaceSummary(workspace: { storage?: WorkspaceStorage; inbox_count?: number; trash_has_items?: boolean }) {
+    setStorage(workspace.storage ?? null);
+    setSidebarCounts({ inboxCount: workspace.inbox_count ?? 0, trashHasItems: workspace.trash_has_items ?? false });
+  }
+
   async function refreshBoardData(boardId: number) {
     if (isSpaceView) setSpaceRevision(current => current + 1);
-    if (String(activeBoardId.current) !== String(boardId)) return;
+    if (String(activeBoardId.current) !== String(boardId)) {
+      if (!board || !spaceBoards.some(item => item.id === boardId)) return;
+      boardId = board.id;
+    }
     const requestId = ++workspaceRequestId.current;
     try {
-      const workspace = await getWorkspace(boardId);
+      const workspace = await getWorkspace(boardId, { global });
       if (requestId !== workspaceRequestId.current || String(activeBoardId.current) !== String(boardId)) return;
       setLists(workspace.lists);
       setNotes(workspace.notes || []);
       setFlags(workspace.flags);
-      setStorage(workspace.storage ?? null);
+      updateWorkspaceSummary(workspace);
       setTasks(workspace.tasks || []);
     } catch (error) {
       if (requestId === workspaceRequestId.current && String(activeBoardId.current) === String(boardId)) {
@@ -601,7 +619,7 @@ export function Workspace() {
         if (account?.id) window.localStorage.setItem(`todo-inn-last-board-${account.id}`, String(workspace.board!.id));
       } catch { /* Board selection remains active for this page. */ }
       setFlags(workspace.flags);
-      setStorage(workspace.storage ?? null);
+      updateWorkspaceSummary(workspace);
       setLists(workspace.lists);
       setNotes(workspace.notes || []);
       setTasks(workspace.tasks || []);
@@ -735,9 +753,14 @@ export function Workspace() {
       setBoardSettingsOpen(false);
       setEditingBoardId(null);
       clearWorkspaceSearch();
+      if (global) {
+        await reloadSpaceNavigation();
+        return;
+      }
       if (board!.id === boardDeleteTarget.id) {
         const workspace = await getWorkspace(replacementBoardId);
         activeBoardId.current = String(workspace.board!.id);
+        setGlobal(false);
         setBoard(workspace.board);
         try {
           if (account?.id) window.localStorage.setItem(`todo-inn-last-board-${account.id}`, String(workspace.board!.id));
@@ -747,7 +770,7 @@ export function Workspace() {
         setUndoSpaces(workspace.undo_spaces ?? []);
         setCorporateAccounts(workspace.corporate_accounts || []);
         setFlags(workspace.flags);
-        setStorage(workspace.storage ?? null);
+        updateWorkspaceSummary(workspace);
         setLists(workspace.lists);
         setNotes(workspace.notes || []);
         setTasks(workspace.tasks || []);
@@ -783,7 +806,7 @@ export function Workspace() {
       const target = boards.find(item => String(item.id) === String(boardId));
       return Boolean(source && target && boardSpaceKey(source) === boardSpaceKey(target));
     }
-    if (sharesSpace(activeBoardId.current)) setFlags(appendUnique);
+    if (global || sharesSpace(activeBoardId.current)) setFlags(appendUnique);
     setSearchResults((current) => current?.map((result) => sharesSpace(result.board_id)
       ? { ...result, flags: appendUnique(result.flags) }
       : result) ?? null);
@@ -1033,9 +1056,9 @@ export function Workspace() {
   const showHome = filter === 'all' && !searchQuery;
   const showCalendar = filter === 'planned' && !searchQuery.trim();
   const showBoardsPage = filter === 'boards' && !searchQuery;
-  const spaceKeyForBoard = boardSpaceKey(board);
-  const spaceBoards = sortSidebarItems(boards.filter(item => boardSpaceKey(item) === spaceKeyForBoard), sidebarOrder.boards ?? []);
-  const selectedPersonalSpace = personalSpaces.find(space => personalSpaceKey(space) === spaceKeyForBoard);
+  const spaceKeyForBoard = global ? "global" : boardSpaceKey(board);
+  const spaceBoards = sortSidebarItems(global ? activeBoards : boards.filter(item => boardSpaceKey(item) === spaceKeyForBoard), sidebarOrder.boards ?? []);
+  const selectedPersonalSpace = global ? globalSettings : personalSpaces.find(space => personalSpaceKey(space) === spaceKeyForBoard);
   const frozenSpace = selectedPersonalSpace?.delete_at || selectedPersonalSpace?.archived_at ? selectedPersonalSpace : null;
   const spaceAccent = selectedPersonalSpace?.accent;
   const themedSpaceAccent = spaceAccent ? spaceAccentForTheme(spaceAccent, theme) : null;
@@ -1044,7 +1067,7 @@ export function Workspace() {
     '--space-color': themedSpaceAccent, '--space-color-ink': spaceInk,
     '--space-color-shade': spaceInk === '#ffffff' ? '#000000' : '#ffffff',
   } as React.CSSProperties : undefined;
-  const spaceFlags = sortSidebarItems(flags, sidebarOrder.flags ?? []);
+  const spaceFlags = sortSidebarItems([...new Map(flags.map(flag => [flag.id, flag])).values()], sidebarOrder.flags ?? []);
 
   function openSidebarPage(value: string) {
     clearWorkspaceSearch();
@@ -1089,13 +1112,18 @@ export function Workspace() {
     try {
       const workspace = await getWorkspace();
       const activeId = Number(activeBoardId.current);
-      if (!workspace.boards.some((item: Board) => item.id === activeId)) {
+      if (!global && !workspace.boards.some((item: Board) => item.id === activeId)) {
         await selectBoard(workspace.board.id, 'all');
         return;
       }
       setBoards(workspace.boards);
       setPersonalSpaces(workspace.personal_spaces ?? []);
       setUndoSpaces(workspace.undo_spaces ?? []);
+      if (global) {
+        const available = activeSpaceBoards(workspace.boards, workspace.personal_spaces ?? []);
+        const next = available.find(item => item.id === activeId) ?? available[0];
+        if (next) await selectBoard(next.id, 'all', null, true, false, new Set(available.map(boardSpaceKey)).size > 1);
+      }
     } catch (reason) {
       setWorkspaceNotice((reason as Error).message);
     }
@@ -1103,13 +1131,20 @@ export function Workspace() {
 
   async function saveSpaceSettings(draft: SpaceDraft) {
     if (!spaceSettings) return;
+    if (spaceSettings.icon === 'globe') {
+      const accent = globalSpace(draft.accent).accent!;
+      writeSidebarPreference(globalAccentKey, accent);
+      setGlobalAccent(accent);
+      setSpaceSettings(null);
+      return;
+    }
     await updatePersonalSpace(spaceSettings.id, draft, csrfToken);
     setSpaceSettings(null);
     await reloadSpaceNavigation();
   }
 
   async function deleteSpace(mode: SpaceDeletionMode, password: string) {
-    if (!spaceSettings) return;
+    if (!spaceSettings || spaceSettings.icon === 'globe') return;
     const targetKey = personalSpaceKey(spaceSettings);
     const result = await deletePersonalSpace(spaceSettings.id, mode, password, csrfToken);
     setWorkspaceNotice('');
@@ -1135,7 +1170,7 @@ export function Workspace() {
   }
 
   async function archiveSpace(reason: string) {
-    if (!spaceSettings) return;
+    if (!spaceSettings || spaceSettings.icon === 'globe') return;
     const targetKey = personalSpaceKey(spaceSettings);
     const result = await archivePersonalSpace(spaceSettings.id, reason, csrfToken);
     setSpaceArchiving(false);
@@ -1179,11 +1214,17 @@ export function Workspace() {
       <div className="workspace-layout">
         <WorkspaceSidebar board={board} boards={boards} personalSpaces={personalSpaces} spaceBoards={spaceBoards} organizations={corporateAccounts} flags={spaceFlags} filter={filter}
           visibility={sidebarVisibility} layout={sidebarLayout} onBoardOrder={order => saveSidebarOrder('boards', order)}
-          unreadCount={unreadCount} storage={storage}
+          {...sidebarCounts} storage={storage}
           mobilePomodoro={mobileWorkspace && mobileMenuOpen ? <PomodoroHeader timer={pomodoro} inSidebar /> : undefined}
           onClose={() => setMobileMenuOpen(false)}
           onNavigate={openSidebarPage}
           onBoard={openSidebarBoard}
+          global={global} globalSpace={globalSettings} onGlobal={() => {
+            clearWorkspaceSearch();
+            setMobileMenuOpen(false);
+            const anchor = activeBoards.find(item => item.id === board.id) ?? activeBoards[0];
+            if (anchor) void selectBoard(anchor.id, 'all', null, true, false, true);
+          }}
           onSpace={id => { clearWorkspaceSearch(); setMobileMenuOpen(false); void selectBoard(id, 'all'); }}
           onCreateBoard={openBoardCreation} onCreateSpace={() => setSpaceCreationOpen(true)}
           onBoardSettings={openBoardSettings} canManageBoard={canManageBoard}
@@ -1200,7 +1241,7 @@ export function Workspace() {
             onClose={() => setSpaceArchiving(false)} onArchive={archiveSpace} />
           : spaceDeletion ? <SpaceDeletionDialog space={spaceSettings} onClose={() => setSpaceDeletion(false)} onDelete={deleteSpace} />
           : <CreateSpaceDialog theme={theme} space={spaceSettings} onCreate={saveSpaceSettings} onClose={() => setSpaceSettings(null)}
-            onDelete={() => setSpaceDeletion(true)} onArchive={() => setSpaceArchiving(true)} canDelete={usablePersonalSpaces.size > 1} />)}
+            onDelete={spaceSettings.icon === "globe" ? undefined : () => setSpaceDeletion(true)} onArchive={spaceSettings.icon === "globe" ? undefined : () => setSpaceArchiving(true)} canDelete={usablePersonalSpaces.size > 1} />)}
         {spaceArchiveOpen && <SpaceArchiveListDialog spaces={personalSpaces.filter(space => space.archived_at)} boards={boards}
           onClose={() => setSpaceArchiveOpen(false)} onOpen={id => {
             setSpaceArchiveOpen(false); clearWorkspaceSearch(); setMobileMenuOpen(false); void selectBoard(id, 'all');
@@ -1268,12 +1309,13 @@ export function Workspace() {
         <main className={`workspace-main${showHome || showCalendar ? ' workspace-main--home' : ''}${showCalendar ? ' workspace-main--calendar' : ''}`} aria-label="Рабочая область" inert={Boolean(frozenSpace) && !showHome}>
           {workspaceNotice && <p className="workspace-notice" role="status">{workspaceNotice}</p>}
           {showHome ? (
-            <ConnectedHomeWidgets key={activeWidgetsKey} storageKey={activeWidgetsKey!} pomodoro={pomodoro} board={board!} boards={boards}
+            <ConnectedHomeWidgets global={global} key={activeWidgetsKey} storageKey={activeWidgetsKey!} pomodoro={pomodoro} board={board!} boards={global ? activeBoards : boards}
               lists={lists} tasks={tasks} onOpenBoard={id => { void selectBoard(id); }} onOpenTask={openWorkspaceTask}
               renderLayout={(widgets, widgetLayout, onWidgetLayoutChange) => (
-                <WorkspaceHome key={board!.id} board={board!} lists={lists} csrfToken={csrfToken} username={account!.username}
-                  unreadCount={unreadCount} onInbox={() => updateFilter('inbox')}
-                  onBoard={() => updateFilter('board')} onOpenTask={openWorkspaceTask} widgets={widgets}
+                <WorkspaceHome global={global} key={board!.id} board={board!} lists={lists} csrfToken={csrfToken} username={account!.username}
+                  inboxCount={sidebarCounts.inboxCount} onInbox={() => updateFilter('inbox')}
+                  boards={spaceBoards} flags={flags} onFlagCreated={addCreatedFlag} onTaskCreated={id => void refreshBoardData(id)}
+                  onOpenTask={openWorkspaceTask} widgets={widgets}
                   readOnly={Boolean(frozenSpace)} restoreLabel={frozenSpace?.archived_at ? 'Восстановить пространство' : 'Отменить удаление'}
                   onRestoreSpace={() => frozenSpace && setSpaceSettings(frozenSpace)}
                   widgetLayout={widgetLayout} onWidgetLayoutChange={onWidgetLayoutChange}
@@ -1281,19 +1323,19 @@ export function Workspace() {
                   onTaskChange={() => refreshBoardData(board!.id)} />
               )} />
           ) : showBoardsPage ? (
-            <WorkspaceBoards boards={spaceBoards} onBoard={openSidebarBoard} onCreateBoard={openBoardCreation}
+            <WorkspaceBoards boards={spaceBoards} onBoard={openSidebarBoard} onCreateBoard={global ? undefined : openBoardCreation}
               canManageBoard={canManageBoard} onManageBoard={openBoardSettings} />
           ) : !searchQuery.trim() && filter === 'trash' ? (
-            <WorkspaceTrash key={board.id} boardId={board.id} csrfToken={csrfToken} theme={theme}
+            <WorkspaceTrash global={global} key={String(global) + board.id} boardId={board.id} csrfToken={csrfToken} theme={theme}
               onCleared={() => { void refreshBoardData(board.id).catch(() => {}); }} />
           ) : showCalendar ? (
-            <WorkspaceCalendar filterKey={account ? `todo-inn-calendar-filters-${account.id}-${spaceKeyForBoard}` : undefined} key={board.id} boardId={board.id} boards={spaceBoards} lists={lists} flags={flags} csrfToken={csrfToken}
+            <WorkspaceCalendar global={global} filterKey={account ? `todo-inn-calendar-filters-${account.id}-${spaceKeyForBoard}` : undefined} key={board.id} boardId={board.id} boards={spaceBoards} lists={lists} flags={flags} csrfToken={csrfToken}
               onOpenTask={(id, taskId) => { setWorkspaceNotice(''); void selectBoard(id, 'board', taskId, false, true); }}
               onFlagCreated={addCreatedFlag} onTaskCreated={id => void refreshBoardData(id)} />
           ) : !searchQuery.trim() && filter === 'activity'
             ? <div className="workspace-placeholder" role="status">Эта функция пока в разработке</div> : <>
-          {!searchQuery.trim() && filter === 'inbox' && <header className="workspace-page-heading">
-            <h1 className="workspace-page-heading__title">Входящие</h1>
+          {!searchQuery.trim() && (filter === 'inbox' || filter === 'important') && <header className="workspace-page-heading">
+            <h1 className="workspace-page-heading__title">{filter === 'inbox' ? 'Входящие' : 'Избранное'}</h1>
           </header>}
           {!searchQuery.trim() && !isSpaceView && <section className="list-creator" aria-label="Создать список или заметку">
             <div className="list-creator__mode-row">
@@ -1383,8 +1425,8 @@ export function Workspace() {
                 <ListCard lists={lists} list={result} tasks={result.tasks} flags={result.flags} boards={spaceBoards} csrfToken={csrfToken} archived={isArchivedBoard(result.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(result.board_id, id, completed)} onChange={() => refreshSearchResults().catch((error) => setSearchError((error as Error).message))} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} onMove={moveListToBoard} />
               </div>)}
             </div> : <ListGrid key={`${board!.id}:${filter}`} lists={visibleLists} notes={visibleNotes} focusRequest={filter === 'board' ? fullscreenTask : null}
-              onFocusRequestHandled={() => setFullscreenTask(null)} renderNote={(note, dragHandle, isFullscreen = false) => <WorkspaceNoteCard note={note} flags={flags} boards={spaceBoards} onSave={saveNote} onTogglePin={toggleNotePinned} onMove={moveNoteToBoard} onDuplicate={duplicateNote} onDelete={deleteNote} onDrag={dragHandle} isFullscreen={isFullscreen} />} onSwap={isSpaceView ? undefined : reorderWorkspaceCards} onMoveTask={isSpaceView ? undefined : moveTask}>
-              {(list, dragHandle, isFullscreen = false) => <ListCard lists={lists} list={list} flags={flags} boards={spaceBoards} tasks={tasksByList.get(list.id) || []} csrfToken={csrfToken} archived={isArchivedBoard(list.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(list.board_id, id, completed)} onChange={() => refreshBoardData(list.board_id)} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} onMove={moveListToBoard} dragHandle={dragHandle} isFullscreen={isFullscreen} />}
+              onFocusRequestHandled={() => setFullscreenTask(null)} renderNote={(note, dragHandle, isFullscreen = false) => <WorkspaceNoteCard note={note} flags={global ? flags.filter(flag => flag.board_id === note.board_id) : flags} boards={spaceBoards} onSave={saveNote} onTogglePin={toggleNotePinned} onMove={moveNoteToBoard} onDuplicate={duplicateNote} onDelete={deleteNote} onDrag={dragHandle} isFullscreen={isFullscreen} />} onSwap={isSpaceView ? undefined : reorderWorkspaceCards} onMoveTask={isSpaceView ? undefined : moveTask}>
+              {(list, dragHandle, isFullscreen = false) => <ListCard lists={lists} list={list} flags={global ? flags.filter(flag => flag.board_id === list.board_id) : flags} boards={spaceBoards} tasks={tasksByList.get(list.id) || []} csrfToken={csrfToken} archived={isArchivedBoard(list.board_id)} onTaskCompletion={(id, completed) => recordTaskCompletion(list.board_id, id, completed)} onChange={() => refreshBoardData(list.board_id)} onDeleted={removeListFromView} onFlagCreated={addCreatedFlag} onTogglePin={toggleListPinned} onMove={moveListToBoard} dragHandle={dragHandle} isFullscreen={isFullscreen} />}
             </ListGrid>}
           </section>
           </>}

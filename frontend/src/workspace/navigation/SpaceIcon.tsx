@@ -46,6 +46,11 @@ export const spaceIcons = [
 ];
 
 export function SpaceIcon({ icon, svg }: { icon: string; svg?: string | null }) {
+  if (icon === 'globe') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" aria-hidden="true">
+    <circle cx="12" cy="12" r="9.5" />
+    <ellipse cx="12" cy="12" rx="4.5" ry="9.5" />
+    <path d="M2.5 12h19" />
+  </svg>;
   if (icon === 'custom' && svg) return <img alt="" src={`data:image/svg+xml;base64,${svg}`} />;
   if (Object.hasOwn(icons, icon)) return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

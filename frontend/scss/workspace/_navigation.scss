@@ -196,15 +196,25 @@
   white-space: nowrap;
 }
 
+.workspace-navigation__source {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .8em;
+  font-weight: 400;
+  opacity: .72;
+}
+
 .workspace-navigation__badge {
   display: grid;
-  min-width: clamp(25px, 2.5dvh, 33px);
-  height: clamp(24px, 2.3dvh, 31px);
+  min-width: clamp(23px, 2.3dvh, 31px);
+  height: clamp(22px, 2.1dvh, 29px);
   padding-inline: 5px;
   border-radius: 9px;
   background: #2a3b50;
   place-items: center;
-  font-size: .92em;
+  font-size: .88em;
   font-weight: 550;
 }
 

@@ -4,7 +4,8 @@ import { ArchivedListCard } from '../ArchivedListCard.tsx';
 import { ListGrid } from '../ListGrid.tsx';
 import { ListDeleteDialog } from '../ListDeleteDialog.tsx';
 
-export function WorkspaceTrash({ boardId, csrfToken, theme, onCleared }: {
+export function WorkspaceTrash({ global = false, boardId, csrfToken, theme, onCleared }: {
+  global?: boolean;
   boardId: number; csrfToken: string; theme: string; onCleared: () => void;
 }) {
   const [lists, setLists] = useState<TrashedList[] | null>(null);
@@ -18,11 +19,11 @@ export function WorkspaceTrash({ boardId, csrfToken, theme, onCleared }: {
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    getWorkspaceTrash(boardId, controller.signal)
+    getWorkspaceTrash(boardId, controller.signal, global)
       .then(data => { if (!controller.signal.aborted) setLists(data.lists); })
       .catch(reason => { if (!controller.signal.aborted) setError((reason as Error).message); });
     return () => controller.abort();
-  }, [boardId, revision]);
+  }, [boardId, revision, global]);
 
   async function clearTrash() {
     if (clearPending.current) return;
@@ -47,7 +48,7 @@ export function WorkspaceTrash({ boardId, csrfToken, theme, onCleared }: {
   return <section className="workspace-lists workspace-trash" aria-labelledby="workspace-trash-title">
     <header className="workspace-page-heading">
       <h1 id="workspace-trash-title" className="workspace-page-heading__title">Корзина</h1>
-      {!!lists?.length && <button type="button" className="list-creator__submit workspace-page-heading__action workspace-trash__clear" onClick={() => {
+      {!global && !!lists?.length && <button type="button" className="list-creator__submit workspace-page-heading__action workspace-trash__clear" onClick={() => {
         setClearError('');
         setConfirm(true);
       }}>Очистить корзину</button>}

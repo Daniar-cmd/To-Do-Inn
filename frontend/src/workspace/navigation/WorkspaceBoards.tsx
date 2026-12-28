@@ -4,15 +4,15 @@ import type { Board } from '../types.ts';
 export function WorkspaceBoards({ boards, onBoard, onCreateBoard, canManageBoard, onManageBoard }: {
   boards: Board[];
   onBoard: (id: number) => void;
-  onCreateBoard: () => void;
+  onCreateBoard?: () => void;
   canManageBoard: (board: Board) => boolean;
   onManageBoard: (board: Board) => void;
 }) {
   return <section className="workspace-lists workspace-boards" aria-labelledby="workspace-boards-title">
     <header className="workspace-page-heading">
       <h1 className="workspace-page-heading__title" id="workspace-boards-title">Мои доски</h1>
-      <button type="button" className="list-creator__submit workspace-page-heading__action workspace-page-heading__action--quick"
-        aria-haspopup="dialog" onClick={onCreateBoard}><PlusIcon />Создать доску</button>
+      {onCreateBoard && <button type="button" className="list-creator__submit workspace-page-heading__action workspace-page-heading__action--quick"
+        aria-haspopup="dialog" onClick={onCreateBoard}><PlusIcon />Создать доску</button>}
     </header>
     {boards.length > 0 ? <div className="workspace-boards-grid">
       {boards.map(board => <article key={board.id} className="workspace-boards-grid__tile">

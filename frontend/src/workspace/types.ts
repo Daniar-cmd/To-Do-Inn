@@ -1,7 +1,7 @@
 export type Id = number;
 export type WorkspaceStorage = { used_bytes: number; quota_bytes: number };
 
-export type Flag = { id: Id; name: string; color: string; board_id?: Id };
+export type Flag = { id: Id; name: string; color: string; board_id?: Id; source_board_id?: Id };
 export type Board = {
   id: Id;
   name: string;

@@ -6,7 +6,8 @@ import { HomeWidgets } from './HomeWidgets.tsx';
 import type { Pomodoro } from '../pomodoro/usePomodoro.ts';
 import { readWidgets, updateWidgets, widgetCompletionEvent, type BoardTasks, type WidgetCompletion, type WidgetSettings } from './homeWidgetsData.ts';
 
-export function ConnectedHomeWidgets({ storageKey, pomodoro, board, boards, lists, tasks, onOpenBoard, onOpenTask, renderLayout }: {
+export function ConnectedHomeWidgets({ global = false, storageKey, pomodoro, board, boards, lists, tasks, onOpenBoard, onOpenTask, renderLayout }: {
+  global?: boolean;
   storageKey: string; pomodoro: Pomodoro; board: Board; boards: Board[]; lists: List[]; tasks: Task[];
   renderLayout: NonNullable<ComponentProps<typeof HomeWidgets>['renderLayout']>;
   onOpenBoard: (boardId: number) => void; onOpenTask: (boardId: number, taskId: number) => void;
@@ -19,8 +20,8 @@ export function ConnectedHomeWidgets({ storageKey, pomodoro, board, boards, list
   const [version, setVersion] = useState(0);
   const taskChanges = useRef(new Map<number, boolean>());
   const space = boardSpaceKey(board);
-  const visibleBoards = boards.filter(item => boardSpaceKey(item) === space);
-  const remoteIds = visibleBoards.filter(item => item.id !== board.id).map(item => item.id).join(',');
+  const visibleBoards = global ? boards : boards.filter(item => boardSpaceKey(item) === space);
+  const remoteIds = global ? '' : visibleBoards.filter(item => item.id !== board.id).map(item => item.id).join(',');
 
   useEffect(() => {
     function onCompletion(event: Event) {
@@ -67,6 +68,15 @@ export function ConnectedHomeWidgets({ storageKey, pomodoro, board, boards, list
   }, [remoteIds, version]);
 
   const data = new Map(snapshots).set(board.id, { lists, tasks });
+  if (global) {
+    const owners = new Map(lists.map(list => [list.id, list.board_id]));
+    for (const item of visibleBoards) {
+      data.set(item.id, {
+        lists: lists.filter(list => list.board_id === item.id),
+        tasks: tasks.filter(task => owners.get(task.list_id) === item.id),
+      });
+    }
+  }
   if (taskChanges.current.size) {
     for (const [id, snapshot] of data) {
       data.set(id, { ...snapshot, tasks: snapshot.tasks.map(task => taskChanges.current.has(task.id)

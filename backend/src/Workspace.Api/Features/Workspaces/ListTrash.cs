@@ -51,8 +51,9 @@ internal static class ListTrash
                         AND lf.personal_space_id IS NOT DISTINCT FROM t.personal_space_id
                         AND (t.corporate_account_id IS NOT NULL OR lf.user_id = t.owner_id)
                     WHERE t.deleted_by = @user_id
-                        AND t.corporate_account_id IS NOT DISTINCT FROM b.corporate_account_id
-                        AND t.personal_space_id IS NOT DISTINCT FROM b.personal_space_id
+                        AND EXISTS (SELECT 1 FROM scope_boards a
+                            WHERE a.corporate_account_id IS NOT DISTINCT FROM t.corporate_account_id
+                              AND a.personal_space_id IS NOT DISTINCT FROM t.personal_space_id)
                 ), '[]'::jsonb)
             ))::text AS payload FROM selected b
         )

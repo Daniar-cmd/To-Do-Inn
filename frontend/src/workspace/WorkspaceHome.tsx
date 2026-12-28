@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { formatTaskTime } from './taskTime.ts';
 import { getWorkspaceHome, updateWorkspace } from '../api.ts';
-import { ListIcon, NoteIcon, PlusIcon, uiText } from '../ui/index.ts';
+import { ListIcon, NoteIcon, PlusIcon } from '../ui/index.ts';
 import { calendarDays, dateKey } from './listDate.ts';
 import { SidebarIcon } from './navigation/icons.tsx';
-import type { Board, HomeTask, List, WorkspaceHomeData } from './types.ts';
+import { useQuickTask } from './useQuickTask.tsx';
+import type { Board, Flag, HomeTask, List, WorkspaceHomeData } from './types.ts';
 import { HomeWidgetGrid, type HomeWidgetCards } from './widgets/HomeWidgetGrid.tsx';
 import type { HomeWidgetLayout } from './widgets/homeWidgetLayout.ts';
 import { federalHoliday, weekStart, weekdays } from './calendarDates.ts';
@@ -46,14 +47,18 @@ function HomeMetric({ icon, label, value, onClick }: {
     : <div className="workspace-home__metric">{content}</div>;
 }
 
-export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, onInbox, onBoard, onOpenTask, onTaskChange, onTaskCompletion, widgets, widgetLayout, onWidgetLayoutChange, readOnly = false, restoreLabel = 'Отменить удаление', onRestoreSpace }: {
+export function WorkspaceHome({ global = false, board, boards, lists, flags, onFlagCreated, onTaskCreated, csrfToken, username, inboxCount, onInbox, onOpenTask, onTaskChange, onTaskCompletion, widgets, widgetLayout, onWidgetLayoutChange, readOnly = false, restoreLabel = 'Отменить удаление', onRestoreSpace }: {
+  global?: boolean;
   board: Board;
   lists: List[];
   csrfToken: string;
   username: string;
-  unreadCount: number;
+  boards: Board[];
+  flags: Flag[];
+  onFlagCreated: (flag: Flag) => void;
+  onTaskCreated: (boardId: number) => void;
+  inboxCount: number;
   onInbox: () => void;
-  onBoard: () => void;
   onOpenTask: (boardId: number, taskId: number) => void;
   onTaskChange: () => Promise<void>;
   onTaskCompletion?: (taskId: number, completed: boolean) => void;
@@ -73,14 +78,12 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
   const [revision, setRevision] = useState(0);
   const [pendingTask, setPendingTask] = useState<number | null>(null);
   const [taskError, setTaskError] = useState('');
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [quickTitle, setQuickTitle] = useState('');
-  const [quickList, setQuickList] = useState('');
-  const [quickBusy, setQuickBusy] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const quickForm = useRef<HTMLFormElement>(null);
-  const quickInput = useRef<HTMLInputElement>(null);
+  const homeRef = useRef<HTMLElement>(null);
   const quickButton = useRef<HTMLButtonElement>(null);
+  const { taskComposer, openQuickTask } = useQuickTask({
+    boardId: board.id, boards, lists, flags, csrfToken, onFlagCreated, anchorRef: homeRef, returnFocusRef: quickButton,
+    onTaskCreated: id => { setRevision(value => value + 1); onTaskCreated(id); },
+  });
   const addTaskButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -100,7 +103,7 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    getWorkspaceHome(board.id, month, currentWeek, controller.signal)
+    getWorkspaceHome(board.id, month, currentWeek, controller.signal, global)
       .then(data => {
         if (!controller.signal.aborted) setSnapshot({ month, data });
       })
@@ -108,7 +111,7 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
         if (!controller.signal.aborted) setError(reason.message);
       });
     return () => controller.abort();
-  }, [board.id, month, currentWeek, revision]);
+  }, [board.id, month, currentWeek, revision, global]);
 
   function showMonth(next: Date, selectToday = false) {
     const nextMonth = dateKey(next);
@@ -124,38 +127,9 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
     showMonth(new Date(start.getFullYear(), start.getMonth() + offset, 1, 12));
   }
 
-  function openQuickEntry() {
-    setQuickOpen(true);
-    requestAnimationFrame(() => {
-      quickForm.current?.scrollIntoView({ block: 'nearest' });
-      quickInput.current?.focus({ preventScroll: true });
-    });
-  }
-
-  function closeQuickEntry() {
-    setQuickOpen(false);
-    setQuickError('');
-    quickButton.current?.focus();
-  }
-
-  const listId = lists.some(list => String(list.id) === quickList) ? quickList : String(lists[0]?.id ?? '');
-
-  async function createTask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!listId || !quickTitle.trim() || quickBusy) return;
-    setQuickBusy(true);
-    setQuickError('');
-    try {
-      await updateWorkspace({ action: 'create_task', list_id: Number(listId), title: quickTitle.trim() }, csrfToken);
-      setQuickTitle('');
-      closeQuickEntry();
-      setRevision(value => value + 1);
-      void onTaskChange();
-    } catch (reason) {
-      setQuickError((reason as Error).message);
-    } finally {
-      setQuickBusy(false);
-    }
+  function openQuickEntry(event: MouseEvent<HTMLButtonElement>) {
+    quickButton.current = event.currentTarget;
+    openQuickTask(null);
   }
 
   async function completeTask(task: HomeTask) {
@@ -340,28 +314,16 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
   };
 
   return (
-    <section className="workspace-home" aria-labelledby="workspace-home-title">
+    <section ref={homeRef} className="workspace-home" aria-labelledby="workspace-home-title">
       <header className="workspace-page-heading workspace-home__intro">
         <h1 id="workspace-home-title" className="workspace-page-heading__title"><span>{firstName ? `${greeting}, ${firstName}` : greeting}</span><span className="workspace-home__greeting-emoji">{emoji}</span></h1>
         {readOnly ? <button type="button" className="list-creator__submit workspace-page-heading__action workspace-page-heading__action--quick workspace-home__quick-toggle"
-          onClick={onRestoreSpace}>{restoreLabel}</button> : <button ref={quickButton} type="button" className="list-creator__submit workspace-page-heading__action workspace-page-heading__action--quick workspace-home__quick-toggle"
-          aria-expanded={quickOpen} aria-controls={quickOpen ? 'home-quick-entry' : undefined}
-          onClick={quickOpen ? closeQuickEntry : openQuickEntry}><PlusIcon />Быстрая запись</button>}
+          onClick={onRestoreSpace}>{restoreLabel}</button> : <button type="button" className="list-creator__submit workspace-page-heading__action workspace-page-heading__action--quick workspace-home__quick-toggle"
+          aria-haspopup="dialog" onClick={openQuickEntry}><PlusIcon />Быстрая запись</button>}
         <p>Давайте приступим к ежедневным делам</p>
       </header>
 
-      {!readOnly && quickOpen && <form ref={quickForm} id="home-quick-entry" className="workspace-home__quick" onSubmit={createTask} onKeyDown={event => {
-        if (event.key === 'Escape' && !quickBusy) closeQuickEntry();
-      }}>
-        {lists.length ? <>
-          <label><span>Новая задача</span><input ref={quickInput} type="text" required maxLength={240} value={quickTitle} onChange={event => setQuickTitle(event.target.value)} /></label>
-          <label><span>Список · {board.name}</span><select value={listId} onChange={event => setQuickList(event.target.value)}>
-            {lists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
-          </select></label>
-          <button className="list-creator__submit" type="submit" disabled={quickBusy || !quickTitle.trim()}>{quickBusy ? uiText.feedback.saving : uiText.actions.create}</button>
-        </> : <><p>На доске «{board.name}» пока нет списков.</p><button type="button" className="list-option-button" onClick={onBoard}>Перейти к доске</button></>}
-        {quickError && <p role="alert">{quickError}</p>}
-      </form>}
+      {!readOnly && taskComposer}
 
       {error && <div className="workspace-home__error" role="alert" inert={readOnly}>
         <p>{error}</p>
@@ -370,7 +332,7 @@ export function WorkspaceHome({ board, lists, csrfToken, username, unreadCount, 
 
       <div className="workspace-home__metrics" aria-label="Сводка" inert={readOnly}>
         <HomeMetric icon={<ListIcon />} value={data ? data.task_count - Number(Boolean(completing)) : null} label="Всего задач" />
-        <HomeMetric icon={<SidebarIcon name="inbox" />} value={unreadCount} label="Во входящих" onClick={onInbox} />
+        <HomeMetric icon={<SidebarIcon name="inbox" />} value={inboxCount} label="Во входящих" onClick={onInbox} />
         <HomeMetric icon={<SidebarIcon name="calendar" />} value={completedCount ?? null} label="Выполнено на этой неделе" />
         <HomeMetric icon={<SidebarIcon name="activity" />} value={percentText} label="Продуктивность за неделю" />
       </div>

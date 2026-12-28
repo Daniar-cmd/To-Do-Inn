@@ -33,12 +33,13 @@ internal static class WorkspacePreviewEndpoint
             if (await limits.RejectWorkspaceAsync(context, session.Id) is { } rejected) return rejected;
             var (board, search, _, view) = ReadQuery(request.QueryString);
             var boardId = ParsePositiveId(board);
+            var global = request.Query["scope"] == "global";
             if (view == "trash")
             {
                 if (boardId is null || search.Length > 0)
                     return Error(422, "Некорректные параметры корзины.");
                 return await WorkspaceReadEndpoint.ReadForUser(session.Id, session.PasswordVersion, boardId, "",
-                    configuration, loggerFactory, context.RequestAborted, trash: true);
+                    configuration, loggerFactory, context.RequestAborted, trash: true, global: global);
             }
             if (view == "home")
             {
@@ -47,13 +48,13 @@ internal static class WorkspacePreviewEndpoint
                 if (boardId is null || search.Length > 0 || month?.Day != 1 || currentWeek?.DayOfWeek != DayOfWeek.Monday)
                     return Error(422, "Некорректные параметры главной страницы.");
                 return await WorkspaceReadEndpoint.ReadForUser(session.Id, session.PasswordVersion, boardId, "",
-                    configuration, loggerFactory, context.RequestAborted, home: (month.Value, currentWeek.Value));
+                    configuration, loggerFactory, context.RequestAborted, home: (month.Value, currentWeek.Value), global: global);
             }
             var flagId = view?.StartsWith("flag:", StringComparison.Ordinal) == true ? ParsePositiveId(view[5..]) : null;
             if (view is not null && (boardId is null || search.Length > 0 || view is not ("important" or "inbox") && flagId is null))
                 return Error(422, "Некорректный фильтр пространства.");
             return await WorkspaceReadEndpoint.ReadForUser(session.Id, session.PasswordVersion, boardId, search,
-                configuration, loggerFactory, context.RequestAborted, view is not null, flagId, inbox: view == "inbox");
+                configuration, loggerFactory, context.RequestAborted, view is not null, flagId, inbox: view == "inbox", global: global);
         }
         var post = HttpMethods.IsPost(request.Method);
         if (!post && !HttpMethods.IsDelete(request.Method))

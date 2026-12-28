@@ -33,3 +33,15 @@ export function accentInk(hex: string) {
   const luminance = .2126 * values[0] + .7152 * values[1] + .0722 * values[2];
   return luminance > .45 ? '#000000' : '#ffffff';
 }
+
+export function activeSpaceBoards(boards: Board[], spaces: PersonalSpace[]) {
+  const inactive = new Set(spaces.filter(space => space.archived_at || space.delete_at).map(personalSpaceKey));
+  return boards.filter(board => !inactive.has(boardSpaceKey(board)));
+}
+
+export function globalSpace(accent: string): PersonalSpace {
+  return {
+    id: null, name: 'Глобал', description: '', icon: 'globe', icon_svg: null,
+    accent: accent === 'monochrome' || spacePalette.some(color => color.value === accent) ? accent : defaultSpaceAccent,
+  };
+}

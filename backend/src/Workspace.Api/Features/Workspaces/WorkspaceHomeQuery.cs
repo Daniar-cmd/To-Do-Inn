@@ -6,8 +6,7 @@ internal static partial class WorkspaceReadEndpoint
         , home_boards AS (
             SELECT b.id, b.user_id, b.name
             FROM accessible_boards b
-            JOIN selected s ON s.corporate_account_id IS NOT DISTINCT FROM b.corporate_account_id
-                AND s.personal_space_id IS NOT DISTINCT FROM b.personal_space_id
+            JOIN scope_boards s ON s.id = b.id
         ), home_lists AS (
             SELECT l.id, l.user_id, l.board_id, l.name, l.theme, b.name AS board_name
             FROM task_lists l JOIN home_boards b ON b.id = l.board_id AND b.user_id = l.user_id
@@ -75,7 +74,7 @@ internal static partial class WorkspaceReadEndpoint
                 'week_planned_count', (SELECT COUNT(*) FROM week_plan),
                 'week_completed_count', (SELECT COUNT(*) FROM week_plan WHERE is_completed),
                 'recent_tasks', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                    'id', t.id, 'title', t.title, 'list_name', t.list_name,
+                    'id', t.id, 'board_id', t.board_id, 'title', t.title, 'list_name', t.list_name,
                     'counts_for_week', EXISTS (SELECT 1 FROM week_plan w WHERE w.id = t.id),
                     'week_event_count', (SELECT COUNT(*) FROM calendar_events e
                         WHERE e.id = t.id AND e.day >= @current_week AND e.day < @current_week + 7),

@@ -239,6 +239,7 @@
 
 .workspace-shell[data-space-accent='monochrome'] {
   --space-color: #000;
+
   --space-color-ink: #fff;
 
   &[data-theme='dark'] {
@@ -305,7 +306,14 @@
   .workspace-boards-grid__tile:hover .workspace-boards-grid__open { border-color: var(--space-mark); background: var(--space-tint); }
 }
 
-.workspace-shell[data-space-accent='monochrome'] { --space-mark: var(--space-color); }
+.workspace-shell[data-space-accent='monochrome'] {
+  --space-mark: var(--space-color);
+
+  .workspace-navigation .workspace-navigation__icon > .sidebar-flag__icon {
+    color: #fff;
+    stroke: #fff;
+  }
+}
 
 .workspace-shell .workspace-space-dialog .board-form-dialog__actions > button[type='submit'] {
   border-color: var(--draft-space-color);

@@ -422,6 +422,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
 
     await remove(200, '?list_id=' + source.id);
     const personalTrash = (await query(200, trash(initialBoard))).lists;
+    assert.equal((await query(200, '?board_id=' + initialBoard)).trash_has_items, true);
     const trashedCard = personalTrash.find(item => item.id === source.id);
     assert.equal(trashedCard.board_name, 'Updated workspace');
     assert.equal(trashedCard.list.name, source.name);
@@ -491,6 +492,17 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     await post(200, 'move_board', { board_id: movingBoard.id, target_space_id: spaceId });
     const movedBoardView = await query(200, '?board_id=' + movingBoard.id);
     assert.equal(movedBoardView.board.personal_space_id, spaceId);
+    const globalQuery = '?board_id=' + initialBoard + '&scope=global';
+    const combined = await query(200, globalQuery);
+    assert.ok(combined.lists.some(item => item.id === movingList.id));
+    assert.ok(combined.tasks.some(item => item.id === movingTask.id));
+    assert.ok(combined.notes.some(item => item.id === movingNote.id));
+    assert.ok(combined.flags.some(item => item.id === movingFlag.id));
+    const movedFlagId = movedBoardView.lists.find(item => item.id === movingList.id).flag.id;
+    assert.ok((await query(200, globalQuery + '&view=flag:' + movedFlagId)).lists.some(item => item.id === movingList.id));
+    const globalHome = await query(200, homeQuery(initialBoard) + '&scope=global');
+    assert.ok(globalHome.recent_tasks.some(item => item.id === movingTask.id && item.board_id === movingBoard.id));
+    await call(endpoint + globalQuery, 404, undefined, undefined, foreign);
     assert.equal(movedBoardView.lists.find(item => item.id === movingList.id).flag.name, movingFlag.name);
     assert.equal(movedBoardView.tasks.find(item => item.id === movingTask.id).flag.name, movingFlag.name);
     assert.equal(movedBoardView.notes.find(item => item.id === movingNote.id).flag.name, movingFlag.name);
@@ -533,6 +545,7 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
     assert.equal(archiveRecord.archive_reason, 'Project complete');
     assert.ok(Date.parse(archiveRecord.created_at) <= Date.parse(archiveRecord.archived_at));
     assert.ok(archivedView.boards.some(item => item.id === sibling.id));
+    assert.ok(!(await query(200, globalQuery)).lists.some(item => item.id === movingList.id));
     assert.equal((await query(200)).board.id, initial.board.id);
     await post(409, 'create_task', { list_id: archivedView.lists[0].id, title: 'Blocked in archive' });
     await post(409, 'create_task', { inbox_board_id: sibling.id, title: 'Inbox blocked in archive' });
@@ -645,6 +658,8 @@ export async function checkWorkspace({ call, request, sql, options, expireLimits
         inbox_board_id: moveBoard.id, inbox_calendar_day: null, title: 'Header quick note'
     })).task;
     const calendarInbox = await query(200, '?board_id=' + initialBoard + '&view=inbox');
+    assert.equal((await query(200, '?board_id=' + initialBoard)).inbox_count,
+        calendarInbox.lists.length + calendarInbox.notes.length);
     assert.equal(calendarInbox.lists.find(list => list.id === calendarTask.list_id)?.name, '03.01.2027');
     assert.equal(calendarInbox.lists.find(list => list.id === headerTask.list_id)?.name, 'Быстрые заметки. Календарь');
 
