@@ -1287,7 +1287,7 @@ export function Workspace() {
             <WorkspaceTrash key={board.id} boardId={board.id} csrfToken={csrfToken} theme={theme}
               onCleared={() => { void refreshBoardData(board.id).catch(() => {}); }} />
           ) : showCalendar ? (
-            <WorkspaceCalendar key={board.id} boardId={board.id} boards={spaceBoards} lists={lists} flags={flags} csrfToken={csrfToken}
+            <WorkspaceCalendar filterKey={account ? `todo-inn-calendar-filters-${account.id}-${spaceKeyForBoard}` : undefined} key={board.id} boardId={board.id} boards={spaceBoards} lists={lists} flags={flags} csrfToken={csrfToken}
               onOpenTask={(id, taskId) => { setWorkspaceNotice(''); void selectBoard(id, 'board', taskId, false, true); }}
               onFlagCreated={addCreatedFlag} onTaskCreated={id => void refreshBoardData(id)} />
           ) : !searchQuery.trim() && filter === 'activity'

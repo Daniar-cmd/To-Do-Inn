@@ -1,3 +1,4 @@
+import { CalendarFilters, readCalendarFilters } from '../workspace/CalendarFilters.tsx';
 import { SidebarIcon } from '../workspace/navigation/icons.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -24,6 +25,12 @@ function Section({ id, title, children }: { id: string; title: string; children:
 
 // A sandbox of the application's actual classes, icons, wording and calendar.
 // No API client is imported: these controls only change local preview state.
+function CalendarFiltersPreview() {
+  const [filters, setFilters] = useState(() => readCalendarFilters());
+  return <CalendarFilters boards={[{ id: 1, name: 'Работа' }, { id: 2, name: 'Личное' }]}
+    filters={filters} onApply={setFilters} />;
+}
+
 function ToolbarPreview() {
   const [important, setImportant] = useState(false);
   const [more, setMore] = useState(false);
@@ -200,6 +207,7 @@ export function DesignSystem() {
           <p className="design-library__caption">Подъём задачи · {values['--ui-motion-task-drag']}. Соседние строки плавно занимают новое место во время движения.</p>
         </Section>
         <Section id="blocks" title="Готовые блоки">
+          <div className="design-library__row"><CalendarFiltersPreview /></div>
           <div className="design-library__row">
             <button type="button" className="list-option-button" onClick={() => setSpacePreviewOpen(true)}>Настройки нового пространства</button>
             <button type="button" className="list-option-button" onClick={() => setSpaceSettingsPreviewOpen(true)}>Действия пространства</button>

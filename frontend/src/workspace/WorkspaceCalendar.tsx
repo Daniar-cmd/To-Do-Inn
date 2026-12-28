@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { scheduleChange } from './weekSchedule.ts';
 import { getWorkspace, getWorkspaceHome, updateWorkspace } from '../api.ts';
 import { AnnotationIcon, PlusIcon } from '../ui/index.ts';
+import { CalendarFilters, matchesCalendarFilters, readCalendarFilters } from './CalendarFilters.tsx';
 import { DeadlineFlameIcon } from './DeadlineFlameIcon.tsx';
 import { federalHoliday, weekStart, weekdays } from './calendarDates.ts';
 import { calendarDays, dateKey } from './listDate.ts';
@@ -36,9 +37,10 @@ function timeLabel(event: HomeCalendarEvent, showRepeat = false) {
   return showRepeat && repeat ? label + ' · Повторяется ' + repeat : label;
 }
 
-export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToken, onOpenTask, onTaskCreated, onFlagCreated }: {
+export function WorkspaceCalendar({ filterKey, boardId, boards = [], lists, flags, csrfToken, onOpenTask, onTaskCreated, onFlagCreated }: {
   boardId: number;
   boards?: Board[];
+  filterKey?: string;
   lists: List[];
   flags: Flag[];
   csrfToken: string;
@@ -229,8 +231,11 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
     requestAnimationFrame(() => dateButtonRef.current?.focus({ preventScroll: true }));
   }
 
+  const [filters, setFilters] = useState(() => readCalendarFilters(filterKey));
+  const filterButton = <CalendarFilters boards={boards} filters={filters} onApply={setFilters} storageKey={filterKey} />;
   const eventsByDay = new Map<string, HomeCalendarEvent[]>();
   for (const event of currentResult?.events ?? []) {
+    if (!matchesCalendarFilters(event, filters)) continue;
     const events = eventsByDay.get(event.date);
     if (events) events.push(event);
     else eventsByDay.set(event.date, [event]);
@@ -383,6 +388,7 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
   return <section ref={calendarRef} className="workspace-calendar" aria-label="Календарь">
     {mobile ? <div className="workspace-calendar-mobile" inert={mobileDay !== null}>
       <div className="workspace-calendar-mobile__toolbar">
+        {filterButton}
         {viewButtons}
         <button className="list-creator__submit workspace-calendar-mobile__create" type="button" aria-label="Создать"
           onClick={event => openTask(dayView ? dateKey(activeDate) : null, event.currentTarget)}><PlusIcon /></button>
@@ -409,7 +415,10 @@ export function WorkspaceCalendar({ boardId, boards = [], lists, flags, csrfToke
         {!dayView && !weekView && !yearView && isCurrentMonth && <time dateTime={today} aria-label={fullDate.format(now)}>{now.getDate()}</time>}
         <span>{dayView ? dayLabel : weekView ? range : yearView ? year : displayedMonth}</span>
       </h2>
-      {viewButtons}
+      <div className="workspace-calendar__view-controls">
+        {filterButton}
+        {viewButtons}
+      </div>
       {navigation}
     </div>
 

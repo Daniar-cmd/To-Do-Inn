@@ -46,8 +46,15 @@
     }
   }
 
-  &__views {
+  &__view-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     justify-self: center;
+  }
+
+  &__views {
+    height: var(--calendar-view-size);
     padding: 3px;
     border: 1px solid var(--workspace-border);
     border-radius: v.$task-control-radius;
@@ -416,7 +423,7 @@
 
   @container workspace-content (max-width: 620px) {
     &__toolbar { grid-template-columns: minmax(0, 1fr) auto; }
-    &__views { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+    &__view-controls { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
   }
 
   @container workspace-content (max-width: 460px) {
@@ -1016,4 +1023,146 @@
 
 .workspace-calendar :is(.workspace-calendar__event, .workspace-calendar-mobile__dot, .calendar-week__event)[data-completed] {
   opacity: .58;
+}
+
+.calendar-filters {
+  position: relative;
+  flex: none;
+  font-size: .85rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.4;
+
+  > .list-option-button {
+    background: var(--workspace-surface);
+  }
+
+  > .list-option-button svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+  }
+
+  > button[aria-expanded='true'], > button[data-active='true'] {
+    color: var(--calendar-accent, #{v.$task-accent});
+    background: var(--workspace-hover);
+  }
+
+  &__panel.task-list-card__menu {
+    --arrow-position: 50%;
+    left: 50%;
+    transform: translateX(-50%);
+    right: auto;
+    top: calc(100% + 10px);
+    z-index: 50;
+    width: min(282px, calc(100vw - 24px));
+    padding: 12px;
+    gap: 4px;
+    border-radius: 12px;
+    color: var(--workspace-text);
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: -6px;
+      left: calc(var(--arrow-position) - 6px);
+      width: 11px;
+      height: 11px;
+      border: solid var(--workspace-border);
+      border-width: 1px 0 0 1px;
+      background: var(--workspace-surface);
+      transform: rotate(45deg);
+    }
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px;
+      border-radius: 6px;
+      cursor: pointer;
+      &:hover { background: var(--workspace-hover); }
+      span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+
+    input { margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--calendar-accent, #{v.$task-accent}); }
+    details { margin-top: 6px; min-width: 0; }
+    summary { justify-content: flex-start; color: var(--workspace-text); }
+    summary::after {
+      content: '';
+      margin-left: auto;
+      width: 6px;
+      height: 6px;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      transform: rotate(45deg);
+    }
+    details[open] summary::after { transform: rotate(225deg); }
+    .workspace-task-board-picker__panel.task-list-card__menu {
+      position: static;
+      margin-top: 6px;
+      width: 100%;
+      max-height: min(180px, 25vh);
+      box-shadow: none;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-top: 8px;
+    button {
+      width: auto;
+      min-width: 0;
+      min-height: 36px;
+      padding: 0 6px;
+      font-size: .8rem;
+      white-space: nowrap;
+    }
+    button:not(.list-creator__submit) {
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--workspace-muted);
+      cursor: pointer;
+      &:hover { background: var(--workspace-hover); color: var(--workspace-text); }
+    }
+  }
+}
+
+.list-delete-dialog:has(#calendar-filter-confirmation) .list-delete-dialog__actions button:last-child {
+  border-color: transparent;
+  background: var(--space-color, #{v.$task-accent});
+  color: var(--space-color-ink, #fff);
+  &:hover { filter: brightness(.92); }
+}
+
+.workspace-calendar__view-controls, .workspace-calendar-mobile__toolbar {
+  --calendar-view-size: 42px;
+
+  .calendar-filters > .list-option-button {
+    width: var(--calendar-view-size);
+    height: var(--calendar-view-size);
+    padding: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .workspace-calendar-mobile__toolbar {
+    --calendar-view-size: 40px;
+    .workspace-calendar__views { margin-right: auto; gap: 2px; }
+    .calendar-filters__panel.task-list-card__menu {
+      left: 0;
+      transform: none;
+      --arrow-position: 20px;
+    }
+  }
+}
+
+@media (max-width: 360px) {
+  .workspace-calendar-mobile__toolbar {
+    gap: 4px;
+    .workspace-calendar__text-button { padding-inline: 3px; }
+  }
 }
